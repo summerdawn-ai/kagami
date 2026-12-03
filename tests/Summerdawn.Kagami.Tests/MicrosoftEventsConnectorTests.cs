@@ -59,11 +59,13 @@ public sealed class MicrosoftEventsConnectorTests
         Assert.Contains(result.Items, e => e.Provenance.ProviderId == "accepted-1");
         Assert.DoesNotContain(result.Items, e => e.Provenance.ProviderId == "pending-1");
         Assert.Contains(result.Items, e => e.Provenance.ProviderId == "organizer-1");
-        Assert.Equal("https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=abc", result.Cursor);
+        Assert.Equal("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=abc", result.Cursor);
         Assert.Single(handler.RequestUris);
         Assert.Contains("/v1.0/users/user%40contoso.com/events/delta", handler.RequestUris[0], StringComparison.Ordinal);
         Assert.Contains("startDateTime=", handler.RequestUris[0], StringComparison.Ordinal);
         Assert.Contains("responseRequested", handler.RequestUris[0], StringComparison.Ordinal);
+        Assert.Contains("originalStartTimeZone", handler.RequestUris[0], StringComparison.Ordinal);
+        Assert.Contains("originalEndTimeZone", handler.RequestUris[0], StringComparison.Ordinal);
         Assert.DoesNotContain("$top=", handler.RequestUris[0], StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("calendarView", handler.RequestUris[0], StringComparison.OrdinalIgnoreCase);
     }
@@ -134,7 +136,7 @@ public sealed class MicrosoftEventsConnectorTests
 
         var item = Assert.Single(result.Items);
         Assert.Equal("Updated First Page", item.Title);
-        Assert.Equal("https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=final", result.Cursor);
+        Assert.Equal("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=final", result.Cursor);
     }
 
     [Fact]
@@ -152,7 +154,7 @@ public sealed class MicrosoftEventsConnectorTests
             }
             """);
 
-        var result = await connector.GetCursorItemsAsync("https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=previous", CancellationToken.None);
+        var result = await connector.GetCursorItemsAsync("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=previous", CancellationToken.None);
 
         var deleted = Assert.Single(result.Items);
         Assert.True(deleted.IsDeleted);
@@ -165,7 +167,19 @@ public sealed class MicrosoftEventsConnectorTests
         var connector = CreateConnector(new SequenceHttpHandler(CreateResponse(System.Net.HttpStatusCode.Gone, """{"error":{"code":"SyncStateNotFound"}}""")));
 
         await Assert.ThrowsAsync<ExpiredCursorException>(() =>
-            connector.GetCursorItemsAsync("https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=expired", CancellationToken.None));
+            connector.GetCursorItemsAsync("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=expired", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetCursorItemsAsync_ThrowsExpiredCursorExceptionForOldProjection()
+    {
+        var handler = new SequenceHttpHandler();
+        var connector = CreateConnector(handler);
+
+        await Assert.ThrowsAsync<ExpiredCursorException>(() =>
+            connector.GetCursorItemsAsync("https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=legacy"));
+
+        Assert.Empty(handler.RequestUris);
     }
 
     [Fact]
@@ -225,6 +239,8 @@ public sealed class MicrosoftEventsConnectorTests
         Assert.NotNull(item);
         Assert.Equal(new DateTimeOffset(2026, 05, 01, 17, 00, 00, TimeSpan.Zero), item!.From);
         Assert.Equal(new DateTimeOffset(2026, 05, 01, 18, 30, 00, TimeSpan.Zero), item.To);
+        Assert.Equal("America/Los_Angeles", item.StartTimeZone);
+        Assert.Equal("America/Los_Angeles", item.EndTimeZone);
     }
 
     [Fact]
@@ -330,6 +346,43 @@ public sealed class MicrosoftEventsConnectorTests
 
         Assert.False(document.RootElement.GetProperty("isAllDay").GetBoolean());
         Assert.Equal("2026-08-01T14:00:00", start.GetProperty("dateTime").GetString());
+    }
+
+    [Fact]
+    public void BuildWritableEvent_AmbiguousLocalTimeFallsBackToUtcToPreserveInstant()
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(2026, 11, 01, 05, 30, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 11, 01, 06, 30, 00, TimeSpan.Zero),
+            StartTimeZone = "America/New_York",
+            EndTimeZone = "America/New_York",
+        };
+
+        using var doc = JsonDocument.Parse(MicrosoftEventsConnector.BuildWritableEvent(item).ToJsonString());
+        var start = doc.RootElement.GetProperty("start");
+        var end = doc.RootElement.GetProperty("end");
+
+        Assert.Equal("UTC", start.GetProperty("timeZone").GetString());
+        Assert.Equal("UTC", end.GetProperty("timeZone").GetString());
+        Assert.Equal("2026-11-01T05:30:00", start.GetProperty("dateTime").GetString());
+        Assert.Equal("2026-11-01T06:30:00", end.GetProperty("dateTime").GetString());
+    }
+
+    [Fact]
+    public void BuildWritableEvent_UsesLocalStartDateForRecurrence()
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(2026, 12, 03, 22, 00, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 12, 03, 23, 00, 00, TimeSpan.Zero),
+            StartTimeZone = "Asia/Tokyo",
+            EndTimeZone = "Asia/Tokyo",
+            RecurrencePattern = "RRULE:FREQ=DAILY",
+        };
+
+        using var doc = JsonDocument.Parse(MicrosoftEventsConnector.BuildWritableEvent(item).ToJsonString());
+        Assert.Equal("2026-12-04", doc.RootElement.GetProperty("recurrence").GetProperty("range").GetProperty("startDate").GetString());
     }
 
     [Fact]

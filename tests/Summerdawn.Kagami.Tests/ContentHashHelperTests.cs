@@ -66,6 +66,19 @@ public sealed class ContentHashHelperTests
             ContentHashHelper.ComputeContentHash(allDay));
     }
 
+    [Fact]
+    public void ComputeContentHash_DetectsTimeZoneChangesButNotEquivalentProviderAliases()
+    {
+        var utc = CreateEvent("google", "Google");
+        var swiss = utc with { StartTimeZone = "Europe/Zurich", EndTimeZone = "Europe/Zurich" };
+        var german = utc with { StartTimeZone = "Europe/Berlin", EndTimeZone = "Europe/Berlin" };
+        var japan = utc with { StartTimeZone = "Asia/Tokyo", EndTimeZone = "Asia/Tokyo" };
+
+        Assert.NotEqual(ContentHashHelper.ComputeContentHash(utc), ContentHashHelper.ComputeContentHash(japan));
+        Assert.NotEqual(ContentHashHelper.ComputeContentHash(swiss), ContentHashHelper.ComputeContentHash(japan));
+        Assert.Equal(ContentHashHelper.ComputeContentHash(swiss), ContentHashHelper.ComputeContentHash(german));
+    }
+
     private static CanonicalEvent CreateEvent(string providerId, string endpointName) => new()
     {
         Title = "Design Review",

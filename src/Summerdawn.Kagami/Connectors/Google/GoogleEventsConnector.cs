@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -265,6 +266,8 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
             Description = ReadStringOrNull(element, "description"),
             From = ReadEventDateTime(element, "start"),
             To = ReadEventDateTime(element, "end"),
+            StartTimeZone = IsAllDayEvent(element, "start") ? null : ReadEventTimeZone(element, "start"),
+            EndTimeZone = IsAllDayEvent(element, "end") ? null : ReadEventTimeZone(element, "end"),
             IsAllDay = IsAllDayEvent(element, "start"),
             Location = ReadLocation(element),
             RecurrencePattern = ReadRecurrencePattern(element),
@@ -333,8 +336,8 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
             ["summary"] = item.Title,
             ["description"] = item.Description,
             ["location"] = item.Location,
-            ["start"] = CreateEventDateTimeNode(item.From),
-            ["end"] = CreateEventDateTimeNode(item.To),
+            ["start"] = CreateEventDateTimeNode(item.From, item.StartTimeZone),
+            ["end"] = CreateEventDateTimeNode(item.To, item.EndTimeZone),
         };
 
         if (item.IsAllDay)
@@ -497,6 +500,14 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
     }
 
     /// <summary>
+    /// Reads the named time zone independently of the timestamp's numeric offset.
+    /// </summary>
+    private static string? ReadEventTimeZone(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var node)
+            ? EventTimeZoneHelper.NormalizeIanaId(ReadString(node, "timeZone"))
+            : null;
+
+    /// <summary>
     /// Reads either a timed or all-day Google event value as UTC.
     /// </summary>
     /// <remarks>
@@ -511,7 +522,20 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
         }
 
         string? dateTime = ReadString(dateNode, "dateTime");
-        if (DateTimeOffset.TryParse(dateTime, out var parsedDateTime))
+        // An explicit RFC3339 offset identifies the instant. If Google supplies local time
+        // without an offset, interpret it in the named zone rather than the sync host's zone.
+        if (!string.IsNullOrWhiteSpace(dateTime)
+            && !dateTime.EndsWith("Z", StringComparison.OrdinalIgnoreCase)
+            && !dateTime.Contains('+', StringComparison.Ordinal)
+            && dateTime.LastIndexOf('-') <= dateTime.IndexOf('T')
+            && EventTimeZoneHelper.TryResolve(ReadEventTimeZone(element, propertyName), out var zone)
+            && DateTime.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out var wallClock))
+        {
+            return ToSecondPrecision(new DateTimeOffset(
+                TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified), zone)));
+        }
+
+        if (DateTimeOffset.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsedDateTime))
         {
             return ToSecondPrecision(parsedDateTime.ToUniversalTime());
         }
@@ -532,15 +556,19 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
         value.AddTicks(-(value.Ticks % TimeSpan.TicksPerSecond));
 
     /// <summary>
-    /// Creates the UTC date-time object used in writable Google event payloads.
+    /// Creates a timed Google event value with its original IANA time zone and the offset
+    /// applicable at that instant (including daylight-saving transitions).
     /// </summary>
-    private static JsonObject CreateEventDateTimeNode(DateTimeOffset value) =>
-        new()
+    private static JsonObject CreateEventDateTimeNode(DateTimeOffset value, string? timeZoneId)
+    {
+        string? ianaId = EventTimeZoneHelper.NormalizeIanaId(timeZoneId);
+        return new JsonObject
         {
-            ["dateTime"] = value.ToUniversalTime().ToString("o"),
+            ["dateTime"] = EventTimeZoneHelper.ToLocal(value, ianaId).ToString("o", CultureInfo.InvariantCulture),
             ["date"] = null,
-            ["timeZone"] = "UTC",
+            ["timeZone"] = ianaId ?? "UTC",
         };
+    }
 
     /// <summary>
     /// Creates the date-only object used in writable Google all-day event payloads.
