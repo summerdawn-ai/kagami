@@ -71,5 +71,7 @@ internal static class EventTimeZoneHelper
     /// (for example Europe/Zurich versus Europe/Berlin) does not cause repeated updates.
     /// </summary>
     public static string? ForHash(string? id) =>
-        NormalizeIanaId(id) is string ianaId ? ToMicrosoftId(ianaId) : null;
+        NormalizeIanaId(id) is string ianaId && ToMicrosoftId(ianaId) is string windowsId && windowsId != "UTC"
+            ? windowsId
+            : null;
 }

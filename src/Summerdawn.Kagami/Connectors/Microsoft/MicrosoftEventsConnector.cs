@@ -306,8 +306,8 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
                 ["contentType"] = contentType,
                 ["content"] = content,
             },
-            ["start"] = CreateDateTimeTimeZoneNode(item.From, item.IsAllDay ? null : item.StartTimeZone),
-            ["end"] = CreateDateTimeTimeZoneNode(item.To, item.IsAllDay ? null : item.EndTimeZone),
+            ["start"] = CreateDateTimeTimeZoneNode(item.From, item.IsAllDay ? null : item.StartTimeZone, item.RecurrencePattern is not null),
+            ["end"] = CreateDateTimeTimeZoneNode(item.To, item.IsAllDay ? null : item.EndTimeZone, item.RecurrencePattern is not null),
             ["isAllDay"] = item.IsAllDay,
             ["location"] = new JsonObject
             {
@@ -767,22 +767,31 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     /// <summary>
     /// Creates a Graph dateTime/timeZone object in the event's original zone. The canonical
     /// UTC instant remains authoritative; fall back to UTC when Graph's offsetless wall-clock
-    /// format cannot distinguish the two occurrences of a repeated daylight-saving hour.
+    /// format cannot preserve the instant. Recurring writes must retain their local schedule.
     /// </summary>
-    private static JsonObject CreateDateTimeTimeZoneNode(DateTimeOffset value, string? timeZoneId)
+    private static JsonObject CreateDateTimeTimeZoneNode(DateTimeOffset value, string? timeZoneId, bool isRecurring)
     {
         string? ianaId = EventTimeZoneHelper.NormalizeIanaId(timeZoneId);
         var local = EventTimeZoneHelper.ToLocal(value, ianaId);
-        if (EventTimeZoneHelper.TryResolve(ianaId, out var zone) && zone.IsAmbiguousTime(local.DateTime))
+        string microsoftId = EventTimeZoneHelper.ToMicrosoftId(ianaId);
+        if (EventTimeZoneHelper.TryResolve(microsoftId, out var zone)
+            && (zone.IsAmbiguousTime(local.DateTime) || zone.GetUtcOffset(value) != local.Offset))
         {
+            // Switching a series to UTC can change its calendar date, weekdays and future DST
+            // behavior. Reject before sending instead of silently changing the series schedule.
+            if (isRecurring)
+            {
+                throw new NotSupportedException("Microsoft cannot preserve this recurring event's time zone and instant without changing its schedule.");
+            }
+
             local = value.ToUniversalTime();
-            ianaId = null;
+            microsoftId = "UTC";
         }
 
         return new JsonObject
         {
             ["dateTime"] = local.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
-            ["timeZone"] = EventTimeZoneHelper.ToMicrosoftId(ianaId),
+            ["timeZone"] = microsoftId,
         };
     }
 

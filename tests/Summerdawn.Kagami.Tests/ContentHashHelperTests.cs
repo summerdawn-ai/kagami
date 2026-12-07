@@ -79,6 +79,20 @@ public sealed class ContentHashHelperTests
         Assert.Equal(ContentHashHelper.ComputeContentHash(swiss), ContentHashHelper.ComputeContentHash(german));
     }
 
+    [Theory]
+    [InlineData("UTC")]
+    [InlineData("Etc/UTC")]
+    [InlineData("GMT")]
+    [InlineData("Etc/UCT")]
+    public void ComputeContentHash_NormalizesUtcAliases(string alias)
+    {
+        var utc = CreateEvent("google", "Google");
+        var aliased = utc with { StartTimeZone = alias, EndTimeZone = alias };
+
+        Assert.Equal(ContentHashHelper.ComputeContentHash(utc), ContentHashHelper.ComputeContentHash(aliased));
+        Assert.True(ContentHashHelper.HaveIdenticalContent(utc, aliased));
+    }
+
     private static CanonicalEvent CreateEvent(string providerId, string endpointName) => new()
     {
         Title = "Design Review",

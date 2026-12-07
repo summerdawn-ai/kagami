@@ -370,6 +370,68 @@ public sealed class MicrosoftEventsConnectorTests
     }
 
     [Fact]
+    public void BuildWritableEvent_HistoricalWindowsOffsetMismatchFallsBackToUtc()
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(1980, 07, 01, 12, 00, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(1980, 07, 01, 13, 00, 00, TimeSpan.Zero),
+            StartTimeZone = "Europe/Zurich",
+            EndTimeZone = "Europe/Zurich",
+        };
+
+        using var doc = JsonDocument.Parse(MicrosoftEventsConnector.BuildWritableEvent(item).ToJsonString());
+        var start = doc.RootElement.GetProperty("start");
+        var end = doc.RootElement.GetProperty("end");
+
+        // Windows maps both identifiers to the same rules; Linux retains Zurich's history.
+        bool offsetsDiffer = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich").GetUtcOffset(item.From)
+            != TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time").GetUtcOffset(item.From);
+        Assert.Equal(offsetsDiffer ? "UTC" : "W. Europe Standard Time", start.GetProperty("timeZone").GetString());
+        Assert.Equal(offsetsDiffer ? "UTC" : "W. Europe Standard Time", end.GetProperty("timeZone").GetString());
+        var payload = MicrosoftEventsConnector.BuildWritableEvent(item);
+        payload["id"] = "historical";
+        using var roundTripDocument = JsonDocument.Parse(payload.ToJsonString());
+        var roundTrip = MicrosoftEventsConnector.ConvertEvent(roundTripDocument.RootElement, "microsoft");
+        Assert.NotNull(roundTrip);
+        Assert.Equal(item.From, roundTrip.From);
+        Assert.Equal(item.To, roundTrip.To);
+
+        item.RecurrencePattern = "RRULE:FREQ=DAILY";
+        if (offsetsDiffer)
+        {
+            Assert.Throws<NotSupportedException>(() => MicrosoftEventsConnector.BuildWritableEvent(item));
+        }
+        else
+        {
+            Assert.NotNull(MicrosoftEventsConnector.BuildWritableEvent(item)["recurrence"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("2026-04-04T15:30:00Z", "Australia/Sydney", "RRULE:FREQ=WEEKLY;BYDAY=SU;COUNT=3")]
+    [InlineData("2026-04-04T15:30:00Z", "Australia/Sydney", "RRULE:FREQ=DAILY;UNTIL=20260412")]
+    [InlineData("2026-04-04T14:30:00Z", "Australia/Sydney", "RRULE:FREQ=DAILY")]
+    public async Task WriteEvent_RejectsRecurringUtcFallbackBeforeSending(string start, string zone, string recurrence)
+    {
+        var from = DateTimeOffset.Parse(start);
+        var item = new CanonicalEvent
+        {
+            From = from,
+            To = from.AddHours(1),
+            StartTimeZone = zone,
+            EndTimeZone = zone,
+            RecurrencePattern = recurrence,
+        };
+
+        var handler = new SequenceHttpHandler();
+        var connector = CreateConnector(handler);
+        await Assert.ThrowsAsync<NotSupportedException>(() => connector.CreateItemAsync(item));
+        await Assert.ThrowsAsync<NotSupportedException>(() => connector.UpdateItemAsync(item));
+        Assert.Empty(handler.RequestUris);
+    }
+
+    [Fact]
     public void BuildWritableEvent_UsesLocalStartDateForRecurrence()
     {
         var item = new CanonicalEvent
