@@ -331,13 +331,27 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
     [UnconditionalSuppressMessage("Trimming", "IL3050", Justification = "Calendar writable payload uses known JsonNode shapes.")]
     internal static JsonObject BuildWritableEvent(CanonicalEvent item)
     {
+        string? endTimeZone = item.EndTimeZone;
+        if (!item.IsAllDay && !string.IsNullOrWhiteSpace(item.RecurrencePattern))
+        {
+            EventTimeZoneHelper.TryResolve(item.StartTimeZone, out var startZone);
+            EventTimeZoneHelper.TryResolve(item.EndTimeZone, out var endZone);
+            if (!startZone.HasSameRules(endZone))
+            {
+                throw new NotSupportedException("Google recurring events require a single time zone for start and end.");
+            }
+
+            // Google requires one expansion zone, even when two identifiers are equivalent.
+            endTimeZone = item.StartTimeZone;
+        }
+
         JsonObject body = new()
         {
             ["summary"] = item.Title,
             ["description"] = item.Description,
             ["location"] = item.Location,
             ["start"] = CreateEventDateTimeNode(item.From, item.StartTimeZone),
-            ["end"] = CreateEventDateTimeNode(item.To, item.EndTimeZone),
+            ["end"] = CreateEventDateTimeNode(item.To, endTimeZone),
         };
 
         if (item.IsAllDay)

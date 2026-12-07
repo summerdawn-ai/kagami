@@ -339,6 +339,53 @@ public sealed class GoogleEventsConnectorTests
     }
 
     [Fact]
+    public async Task WriteEvent_RejectsMultiZoneSeriesBeforeSending()
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(2026, 12, 03, 04, 20, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 12, 03, 14, 30, 00, TimeSpan.Zero),
+            StartTimeZone = "Asia/Tokyo",
+            EndTimeZone = "Asia/Kolkata",
+            RecurrencePattern = "RRULE:FREQ=DAILY",
+        };
+        var handler = new SequenceHttpHandler();
+        var connector = CreateConnector(handler);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => connector.CreateItemAsync(item));
+        await Assert.ThrowsAsync<NotSupportedException>(() => connector.UpdateItemAsync(item));
+        Assert.Empty(handler.RequestUris);
+
+        var single = GoogleEventsConnector.BuildWritableEvent(item with { RecurrencePattern = null });
+        Assert.Equal("Asia/Tokyo", single["start"]!["timeZone"]!.GetValue<string>());
+        Assert.Equal("Asia/Kolkata", single["end"]!["timeZone"]!.GetValue<string>());
+        var allDay = GoogleEventsConnector.BuildWritableEvent(item with { IsAllDay = true });
+        Assert.NotNull(allDay["recurrence"]);
+        Assert.Null(allDay["start"]!["timeZone"]);
+    }
+
+    [Theory]
+    [InlineData("Tokyo Standard Time", "Asia/Tokyo")]
+    [InlineData("GMT", "UTC")]
+    public void BuildWritableEvent_UsesOneRecurrenceZoneForEquivalentAliases(string startZone, string endZone)
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(2026, 12, 03, 04, 20, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 12, 03, 14, 30, 00, TimeSpan.Zero),
+            StartTimeZone = startZone,
+            EndTimeZone = endZone,
+            RecurrencePattern = "RRULE:FREQ=DAILY",
+        };
+
+        var payload = GoogleEventsConnector.BuildWritableEvent(item);
+        Assert.Equal(payload["start"]!["timeZone"]!.GetValue<string>(), payload["end"]!["timeZone"]!.GetValue<string>());
+        Assert.Equal(item.From, DateTimeOffset.Parse(payload["start"]!["dateTime"]!.GetValue<string>()));
+        Assert.Equal(item.To, DateTimeOffset.Parse(payload["end"]!["dateTime"]!.GetValue<string>()));
+        Assert.NotNull(payload["recurrence"]);
+    }
+
+    [Fact]
     public void BuildWritableEvent_OmitsProviderOwnedFields()
     {
         var item = new CanonicalEvent

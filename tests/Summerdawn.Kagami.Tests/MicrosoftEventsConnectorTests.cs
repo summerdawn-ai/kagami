@@ -409,6 +409,33 @@ public sealed class MicrosoftEventsConnectorTests
     }
 
     [Theory]
+    [InlineData("RRULE:FREQ=DAILY")]
+    [InlineData("RRULE:FREQ=DAILY;UNTIL=19801231")]
+    public void BuildWritableEvent_RejectsRecurringMappingWithLaterRuleDifferences(string recurrence)
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(1980, 01, 01, 12, 00, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(1980, 01, 01, 13, 00, 00, TimeSpan.Zero),
+            StartTimeZone = "Europe/Zurich",
+            EndTimeZone = "Europe/Zurich",
+            RecurrencePattern = recurrence,
+        };
+        var originalZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
+        var mappedZone = TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time");
+        Assert.Equal(originalZone.GetUtcOffset(item.From), mappedZone.GetUtcOffset(item.From));
+
+        if (!originalZone.HasSameRules(mappedZone))
+        {
+            Assert.Throws<NotSupportedException>(() => MicrosoftEventsConnector.BuildWritableEvent(item));
+        }
+        else
+        {
+            Assert.NotNull(MicrosoftEventsConnector.BuildWritableEvent(item)["recurrence"]);
+        }
+    }
+
+    [Theory]
     [InlineData("2026-04-04T15:30:00Z", "Australia/Sydney", "RRULE:FREQ=WEEKLY;BYDAY=SU;COUNT=3")]
     [InlineData("2026-04-04T15:30:00Z", "Australia/Sydney", "RRULE:FREQ=DAILY;UNTIL=20260412")]
     [InlineData("2026-04-04T14:30:00Z", "Australia/Sydney", "RRULE:FREQ=DAILY")]

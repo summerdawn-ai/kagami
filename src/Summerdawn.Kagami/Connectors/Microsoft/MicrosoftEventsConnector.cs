@@ -774,8 +774,11 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
         string? ianaId = EventTimeZoneHelper.NormalizeIanaId(timeZoneId);
         var local = EventTimeZoneHelper.ToLocal(value, ianaId);
         string microsoftId = EventTimeZoneHelper.ToMicrosoftId(ianaId);
+        // Compare all known rules for a series, including unbounded recurrences: equal offsets
+        // at the first occurrence do not guarantee equal offsets at later occurrences.
         if (EventTimeZoneHelper.TryResolve(microsoftId, out var zone)
-            && (zone.IsAmbiguousTime(local.DateTime) || zone.GetUtcOffset(value) != local.Offset))
+            && (zone.IsAmbiguousTime(local.DateTime) || zone.GetUtcOffset(value) != local.Offset
+                || (isRecurring && EventTimeZoneHelper.TryResolve(ianaId, out var originalZone) && !originalZone.HasSameRules(zone))))
         {
             // Switching a series to UTC can change its calendar date, weekdays and future DST
             // behavior. Reject before sending instead of silently changing the series schedule.
