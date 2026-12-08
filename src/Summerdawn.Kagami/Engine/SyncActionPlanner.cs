@@ -280,6 +280,21 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             };
         }
 
+        // The examiner may classify a newer provider version as unchanged when the content
+        // hash matches. Record the observation before advancing the delta cursor.
+        if (!force && examined.SourceActivity == Unchanged && examined.DestinationActivity == Unchanged
+            && (examined.SourceItem?.Provenance.Version is { } sourceVersion && sourceVersion != row.SourceVersion
+                || examined.DestinationItem?.Provenance.Version is { } destinationVersion && destinationVersion != row.DestinationVersion))
+        {
+            return new SyncAction<TItem>
+            {
+                Kind = None,
+                Direction = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination,
+                Link = examined,
+                Reason = "Content unchanged; provider version changed",
+            };
+        }
+
         var action = jobOptions.SyncMode switch
         {
             Forward when !sourceChanged => null,
