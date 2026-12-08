@@ -353,24 +353,32 @@ public sealed class JobExecutorTests : IDisposable
         Assert.Equal(1, destinationConnector.GetCursorItemsCallCountWithNullCursor);
     }
 
-    [Fact]
-    public async Task ExpiredSourceCursor_RetriesWithFullLoadOnBothSides()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpiredSourceCursor_RetriesWithFullLoadOnBothSides(bool whatIf)
     {
         ExpiringCursorConnector sourceConnector = new();
         FakeConnector destinationConnector = new();
         sourceConnector.Seed(CreateContactItem("a1", "v1", "Alice", email: "alice@example.com"));
 
-        await endpointCursorRepository.SetCursorAsync("job-1", "endpointA", string.Empty, "0", CancellationToken.None);
-        await endpointCursorRepository.SetCursorAsync("job-1", "endpointB", string.Empty, "0", CancellationToken.None);
+        await endpointCursorRepository.SetCursorAsync("job-1", "endpointA", string.Empty, "-1", CancellationToken.None);
+        await endpointCursorRepository.SetCursorAsync("job-1", "endpointB", string.Empty, "-1", CancellationToken.None);
 
         var executor = CreateExecutor();
-        var result = await executor.ExecuteJobAsync(CreateJob("job-1", sourceConnector, destinationConnector));
+        var result = await executor.ExecuteJobAsync(CreateJob("job-1", sourceConnector, destinationConnector), whatIf: whatIf);
 
         Assert.True(result.Succeeded);
         Assert.Equal(1, result.ActionsPlanned);
         Assert.Equal(1, sourceConnector.DeltaReadCount);
         Assert.Equal(1, sourceConnector.FullReadCount);
         Assert.Equal(1, destinationConnector.GetCursorItemsCallCountWithNullCursor);
+        var sourceCursor = await endpointCursorRepository.GetCursorAsync("job-1", "endpointA", CancellationToken.None);
+        var destinationCursor = await endpointCursorRepository.GetCursorAsync("job-1", "endpointB", CancellationToken.None);
+        Assert.NotNull(sourceCursor);
+        Assert.NotNull(destinationCursor);
+        Assert.Equal(whatIf, sourceCursor.Cursor == "-1");
+        Assert.Equal(whatIf, destinationCursor.Cursor == "-1");
     }
 
     [Fact]
