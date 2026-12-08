@@ -1116,13 +1116,13 @@ public static class Program
 
     private static ServiceProvider BuildServiceProvider(string[] settingsFiles, bool noDefaultSettings, bool verboseSettings)
     {
-        var configBuilder = new ConfigurationBuilder();
+        var configBuilder = new ConfigurationBuilder().SetBasePath(Directory.GetCurrentDirectory());
 
         // Kagami starts with a fresh ConfigurationBuilder, so add default sources.
         configBuilder.AddJsonFile(Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json"), optional: true);
         configBuilder.AddEnvironmentVariables();
 
-        configBuilder.AddKagamiSettings(noDefaultSettings, noApplicationDataSettings: false, Array.ConvertAll(settingsFiles, Path.GetFullPath), verboseSettings);
+        configBuilder.AddKagamiSettings(noDefaultSettings, noApplicationDataSettings: false, settingsFiles, verboseSettings);
         var config = configBuilder.Build();
 
         var services = new ServiceCollection();
