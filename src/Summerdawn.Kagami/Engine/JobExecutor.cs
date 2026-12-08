@@ -222,7 +222,7 @@ public sealed class JobExecutor(
         JobExecutionResult result = new() { JobKey = job.Key };
 
         // --- Single read pass per connector (planning + cursor advancement) ---
-        (var sourceItemSet, var destinationItemSet, bool isDeltaRun) = await LoadItemSetsAsync(job, sourceCursor, destinationCursor, cancellationToken);
+        (var sourceItemSet, var destinationItemSet, bool isDeltaRun) = await LoadItemSetsAsync(job, sourceCursor, destinationCursor, whatIf, cancellationToken);
 
         // When this is not a delta run (first sync, scope changed, explicit Full/Force, or an
         // expired-cursor fallback), set Full=true on the job options so the examiner treats
@@ -396,6 +396,7 @@ public sealed class JobExecutor(
         Job<TItem> job,
         string? sourceCursor,
         string? destinationCursor,
+        bool whatIf,
         CancellationToken cancellationToken) where TItem : CanonicalItem
     {
         // A run is a delta run only when usable cursors are available for both sides and neither
@@ -427,11 +428,14 @@ public sealed class JobExecutor(
         {
             logger.LogWarning(
                 ex,
-                "Job {JobKey} detected an expired cursor; clearing both cursors and retrying a full load.",
+                "Job {JobKey} detected an expired cursor; retrying a full load.",
                 job.Key);
 
-            await cursorRepo.DeleteCursorAsync(job.Key, job.Options.SourceEndpointName, cancellationToken);
-            await cursorRepo.DeleteCursorAsync(job.Key, job.Options.DestinationEndpointName, cancellationToken);
+            if (!whatIf)
+            {
+                await cursorRepo.DeleteCursorAsync(job.Key, job.Options.SourceEndpointName, cancellationToken);
+                await cursorRepo.DeleteCursorAsync(job.Key, job.Options.DestinationEndpointName, cancellationToken);
+            }
 
             var sourceItemSet = await LoadItemsAsync(job, job.SourceConnector, cursor: null, cancellationToken);
             var destinationItemSet = await LoadItemsAsync(job, job.DestinationConnector, cursor: null, cancellationToken);
