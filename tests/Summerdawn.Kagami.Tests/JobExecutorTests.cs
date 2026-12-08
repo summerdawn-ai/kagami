@@ -802,6 +802,43 @@ public sealed class JobExecutorTests : IDisposable
         Assert.False(await leaseRepository.IsLockedAsync("contacts:endpointC:endpointD"));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task UnchangedEventDelta_RefreshesOnlyObservedProviderVersion(bool whatIf, bool sourceChanged)
+    {
+        const string jobKey = "events:endpointA:endpointB";
+        FakeEventConnector source = new();
+        FakeEventConnector destination = new();
+        (sourceChanged ? source : destination).Seed(new CanonicalEvent
+        {
+            Provenance = { ProviderId = sourceChanged ? "a1" : "b1", Version = "v2", ContentHash = "same" },
+        });
+        await linkStateRepository.UpsertAsync(new LinkStateRow
+        {
+            PartitionKey = jobKey,
+            SourceId = "a1",
+            DestinationId = "b1",
+            SourceVersion = "v1",
+            DestinationVersion = "v1",
+            SourceHash = "same",
+            DestinationHash = "same",
+        });
+        await endpointCursorRepository.SetCursorAsync(jobKey, "endpointA", string.Empty, "-1");
+        await endpointCursorRepository.SetCursorAsync(jobKey, "endpointB", string.Empty, "-1");
+
+        var executor = CreateExecutor();
+        var result = await executor.ExecuteJobAsync(new Job<CanonicalEvent>(jobKey, CreateJobOptions(), source, destination), whatIf);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.ActionsPlanned);
+        var link = Assert.Single(await linkStateRepository.GetByPartitionAsync(jobKey));
+        Assert.Equal(!whatIf && sourceChanged ? "v2" : "v1", link.SourceVersion);
+        Assert.Equal(!whatIf && !sourceChanged ? "v2" : "v1", link.DestinationVersion);
+    }
+
     private JobExecutor CreateExecutor(
         ILogger<JobExecutor>? logger = null,
         ILogger<SyncActionExecutor>? syncLogger = null,

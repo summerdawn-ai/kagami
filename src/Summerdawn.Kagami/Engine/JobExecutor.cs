@@ -284,6 +284,12 @@ public sealed class JobExecutor(
         }
         else
         {
+            // Retain observed provider versions when event content has not changed.
+            if (typeof(TItem) == typeof(CanonicalEvent))
+            {
+                await RefreshUnchangedEventVersionsAsync(existingLinks, sourceItemSet.Items, destinationItemSet.Items, cancellationToken);
+            }
+
             // --- Apply source→destination ---
             confirm = await syncActionExecutor.ApplyActionsAsync(actionsToDestination, direction: SourceToDestination, job, confirm, cancellationToken);
 
@@ -314,6 +320,40 @@ public sealed class JobExecutor(
             result.ActionsPlanned,
             itemCategory);
         return result;
+    }
+
+    private async Task RefreshUnchangedEventVersionsAsync<TItem>(
+        IReadOnlyList<LinkStateRow> links,
+        IReadOnlyList<TItem> sourceItems,
+        IReadOnlyList<TItem> destinationItems,
+        CancellationToken cancellationToken) where TItem : CanonicalItem
+    {
+        var sourceById = sourceItems.ToDictionary(item => item.Provenance.ProviderId);
+        var destinationById = destinationItems.ToDictionary(item => item.Provenance.ProviderId);
+        foreach (var link in links)
+        {
+            bool changed = false;
+            if (!link.SourceDeleted && sourceById.TryGetValue(link.SourceId, out var source)
+                && !source.IsDeleted && source.Provenance.ContentHash != null && source.Provenance.ContentHash == link.SourceHash
+                && source.Provenance.Version != null && source.Provenance.Version != link.SourceVersion)
+            {
+                link.SourceVersion = source.Provenance.Version;
+                changed = true;
+            }
+
+            if (!link.DestinationDeleted && link.DestinationId != null && destinationById.TryGetValue(link.DestinationId, out var destination)
+                && !destination.IsDeleted && destination.Provenance.ContentHash != null && destination.Provenance.ContentHash == link.DestinationHash
+                && destination.Provenance.Version != null && destination.Provenance.Version != link.DestinationVersion)
+            {
+                link.DestinationVersion = destination.Provenance.Version;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                await linkStateRepo.UpsertAsync(link, cancellationToken);
+            }
+        }
     }
 
     private static void StampActionEndpointNames<TItem>(IEnumerable<SyncAction<TItem>> actions, JobOptions options) where TItem : CanonicalItem
