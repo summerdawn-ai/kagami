@@ -243,6 +243,149 @@ public sealed class GoogleEventsConnectorTests
     }
 
     [Fact]
+    public async Task CreateItemAsync_PreservesOriginalMicrosoftTimeZoneAndInstant()
+    {
+        using var exchange = JsonDocument.Parse("""
+            {
+              "id": "exchange-event",
+              "subject": "Japan flight",
+              "start": { "dateTime": "2026-12-03T04:20:00", "timeZone": "UTC" },
+              "end": { "dateTime": "2026-12-03T14:30:00", "timeZone": "UTC" },
+              "originalStartTimeZone": "Tokyo Standard Time",
+              "originalEndTimeZone": "Tokyo Standard Time"
+            }
+            """);
+
+        var item = MicrosoftEventsConnector.ConvertEvent(exchange.RootElement, "microsoft")!;
+        var handler = new SequenceHttpHandler(
+            CreateJsonResponse(HttpStatusCode.OK, """{ "id": "created-japan" }"""),
+            CreateJsonResponse(HttpStatusCode.OK, """
+                {
+                  "id": "created-japan",
+                  "summary": "Japan flight",
+                  "start": { "dateTime": "2026-12-03T13:20:00+09:00", "timeZone": "Asia/Tokyo" },
+                  "end": { "dateTime": "2026-12-03T23:30:00+09:00", "timeZone": "Asia/Tokyo" },
+                  "organizer": { "email": "user@contoso.com", "self": true }
+                }
+                """));
+        var connector = CreateConnector(handler);
+
+        var created = await connector.CreateItemAsync(item);
+
+        using var request = JsonDocument.Parse(handler.RequestBodies[0]!);
+        var start = request.RootElement.GetProperty("start");
+        var end = request.RootElement.GetProperty("end");
+        Assert.Equal("Asia/Tokyo", start.GetProperty("timeZone").GetString());
+        Assert.Equal("Asia/Tokyo", end.GetProperty("timeZone").GetString());
+        Assert.Equal("2026-12-03T13:20:00.0000000+09:00", start.GetProperty("dateTime").GetString());
+        Assert.Equal("2026-12-03T23:30:00.0000000+09:00", end.GetProperty("dateTime").GetString());
+        Assert.Equal(item.From, created.From);
+        Assert.Equal(item.To, created.To);
+        Assert.Equal(TimeSpan.FromMinutes(610), created.To - created.From);
+        Assert.Equal("Asia/Tokyo", created.StartTimeZone);
+        Assert.Equal("Asia/Tokyo", created.EndTimeZone);
+        Assert.True(ContentHashHelper.HaveIdenticalContent(item, created));
+    }
+
+    [Fact]
+    public void BuildWritableEvent_PreservesOffsetsAcrossDaylightSavingTransition()
+    {
+        using var exchange = JsonDocument.Parse("""
+            {
+              "id": "daylight-saving",
+              "start": { "dateTime": "2026-03-08T06:30:00", "timeZone": "UTC" },
+              "end": { "dateTime": "2026-03-08T07:30:00", "timeZone": "UTC" },
+              "originalStartTimeZone": "Eastern Standard Time",
+              "originalEndTimeZone": "Eastern Standard Time"
+            }
+            """);
+        var item = MicrosoftEventsConnector.ConvertEvent(exchange.RootElement, "microsoft")!;
+
+        using var request = JsonDocument.Parse(GoogleEventsConnector.BuildWritableEvent(item).ToJsonString());
+        var start = request.RootElement.GetProperty("start");
+        var end = request.RootElement.GetProperty("end");
+
+        Assert.Equal("America/New_York", start.GetProperty("timeZone").GetString());
+        Assert.Equal("America/New_York", end.GetProperty("timeZone").GetString());
+        Assert.Equal("2026-03-08T01:30:00.0000000-05:00", start.GetProperty("dateTime").GetString());
+        Assert.Equal("2026-03-08T03:30:00.0000000-04:00", end.GetProperty("dateTime").GetString());
+        Assert.Equal(TimeSpan.FromHours(1), item.To - item.From);
+    }
+
+    [Fact]
+    public void ConvertEvent_PreservesNamedTimeZonesAndSupportsOffsetlessValues()
+    {
+        using var google = JsonDocument.Parse("""
+            {
+              "id": "flight",
+              "start": { "dateTime": "2026-12-03T13:20:00", "timeZone": "Asia/Tokyo" },
+              "end": { "dateTime": "2026-12-03T20:00:00+05:30", "timeZone": "Asia/Kolkata" }
+            }
+            """);
+
+        var item = GoogleEventsConnector.ConvertEvent(google.RootElement, "google")!;
+
+        Assert.Equal("Asia/Tokyo", item.StartTimeZone);
+        Assert.Equal("Asia/Kolkata", item.EndTimeZone);
+        Assert.Equal(new DateTimeOffset(2026, 12, 03, 04, 20, 00, TimeSpan.Zero), item.From);
+        Assert.Equal(new DateTimeOffset(2026, 12, 03, 14, 30, 00, TimeSpan.Zero), item.To);
+        using var request = JsonDocument.Parse(MicrosoftEventsConnector.BuildWritableEvent(item).ToJsonString());
+        var start = request.RootElement.GetProperty("start");
+        var end = request.RootElement.GetProperty("end");
+        Assert.Equal("Tokyo Standard Time", start.GetProperty("timeZone").GetString());
+        Assert.Equal("India Standard Time", end.GetProperty("timeZone").GetString());
+        Assert.Equal("2026-12-03T13:20:00", start.GetProperty("dateTime").GetString());
+        Assert.Equal("2026-12-03T20:00:00", end.GetProperty("dateTime").GetString());
+    }
+
+    [Fact]
+    public async Task WriteEvent_RejectsMultiZoneSeriesBeforeSending()
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(2026, 12, 03, 04, 20, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 12, 03, 14, 30, 00, TimeSpan.Zero),
+            StartTimeZone = "Asia/Tokyo",
+            EndTimeZone = "Asia/Kolkata",
+            RecurrencePattern = "RRULE:FREQ=DAILY",
+        };
+        var handler = new SequenceHttpHandler();
+        var connector = CreateConnector(handler);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => connector.CreateItemAsync(item));
+        await Assert.ThrowsAsync<NotSupportedException>(() => connector.UpdateItemAsync(item));
+        Assert.Empty(handler.RequestUris);
+
+        var single = GoogleEventsConnector.BuildWritableEvent(item with { RecurrencePattern = null });
+        Assert.Equal("Asia/Tokyo", single["start"]!["timeZone"]!.GetValue<string>());
+        Assert.Equal("Asia/Kolkata", single["end"]!["timeZone"]!.GetValue<string>());
+        var allDay = GoogleEventsConnector.BuildWritableEvent(item with { IsAllDay = true });
+        Assert.NotNull(allDay["recurrence"]);
+        Assert.Null(allDay["start"]!["timeZone"]);
+    }
+
+    [Theory]
+    [InlineData("Tokyo Standard Time", "Asia/Tokyo")]
+    [InlineData("GMT", "UTC")]
+    public void BuildWritableEvent_UsesOneRecurrenceZoneForEquivalentAliases(string startZone, string endZone)
+    {
+        var item = new CanonicalEvent
+        {
+            From = new DateTimeOffset(2026, 12, 03, 04, 20, 00, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 12, 03, 14, 30, 00, TimeSpan.Zero),
+            StartTimeZone = startZone,
+            EndTimeZone = endZone,
+            RecurrencePattern = "RRULE:FREQ=DAILY",
+        };
+
+        var payload = GoogleEventsConnector.BuildWritableEvent(item);
+        Assert.Equal(payload["start"]!["timeZone"]!.GetValue<string>(), payload["end"]!["timeZone"]!.GetValue<string>());
+        Assert.Equal(item.From, DateTimeOffset.Parse(payload["start"]!["dateTime"]!.GetValue<string>()));
+        Assert.Equal(item.To, DateTimeOffset.Parse(payload["end"]!["dateTime"]!.GetValue<string>()));
+        Assert.NotNull(payload["recurrence"]);
+    }
+
+    [Fact]
     public void BuildWritableEvent_OmitsProviderOwnedFields()
     {
         var item = new CanonicalEvent
@@ -346,17 +489,19 @@ public sealed class GoogleEventsConnectorTests
     {
         private readonly Queue<HttpResponseMessage> queuedResponses = new(responses);
         public List<string> RequestUris { get; } = [];
+        public List<string?> RequestBodies { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             RequestUris.Add(request.RequestUri?.ToString() ?? string.Empty);
+            RequestBodies.Add(request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
             if (!queuedResponses.TryDequeue(out var response))
             {
                 throw new InvalidOperationException($"Unexpected HTTP request to {request.RequestUri}");
             }
 
             response.RequestMessage = request;
-            return Task.FromResult(response);
+            return response;
         }
     }
 }

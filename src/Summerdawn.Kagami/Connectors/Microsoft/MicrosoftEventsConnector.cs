@@ -24,7 +24,11 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     // Request immutable ids to avoid Graph returning a new id if an event is moved.
     private const string ImmutableIdPreference = "IdType=\"ImmutableId\"";
     private const int PageSize = 100;
-    private const string SelectFields = "id,subject,body,start,end,isAllDay,location,organizer,attendees,responseStatus,responseRequested,isOrganizer,recurrence,iCalUId,lastModifiedDateTime,changeKey";
+    // Graph delta links retain a projection of the original query. Version cursors when stored
+    // in the database so we can identify and invalidate cursors from previous versions
+    // that have a different projection.
+    private const string CursorVersionPrefix = "v2:";
+    private const string SelectFields = "id,subject,body,start,end,originalStartTimeZone,originalEndTimeZone,isAllDay,location,organizer,attendees,responseStatus,responseRequested,isOrganizer,recurrence,iCalUId,lastModifiedDateTime,changeKey";
     private readonly string collectionPath = GetCollectionPath(endpointName, endpoint);
 
     /// <inheritdoc/>
@@ -54,10 +58,15 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     public async Task<ItemSet<CanonicalEvent>> GetCursorItemsAsync(string? cursor, CancellationToken cancellationToken = default)
     {
         bool usingSavedCursor = cursor is not null;
-        string requestUri = cursor
+        if (usingSavedCursor && !cursor!.StartsWith(CursorVersionPrefix, StringComparison.Ordinal))
+        {
+            throw new ExpiredCursorException("Microsoft event cursor predates time-zone preservation.");
+        }
+
+        string requestUri = cursor?[CursorVersionPrefix.Length..]
             ?? $"{collectionPath}/delta?$select={Uri.EscapeDataString(SelectFields)}&startDateTime={Uri.EscapeDataString(GetFullLoadStartDateTime(DateTimeOffset.UtcNow))}";
         List<CanonicalEvent> items = [];
-        string? finalCursor = cursor;
+        string? finalCursor = null;
 
         while (true)
         {
@@ -75,7 +84,7 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
         // A provider can repeat an item across pages; retain its final observation, including a later deletion.
         items = items.GroupBy(static item => item.Provenance.ProviderId, StringComparer.Ordinal).Select(static group => group.Last()).ToList();
 
-        return new ItemSet<CanonicalEvent>(items, finalCursor);
+        return new ItemSet<CanonicalEvent>(items, finalCursor is null ? null : CursorVersionPrefix + finalCursor);
     }
 
     /// <summary>
@@ -230,6 +239,8 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
             Description = element.TryGetProperty("body", out var bodyNode) ? EventBodyHelper.FromMicrosoftBody(ReadString(bodyNode, "content")) : null,
             From = IsAllDayEvent(element) ? ReadAllDayDate(element, "start") : ReadDateTimeTimeZone(element, "start"),
             To = IsAllDayEvent(element) ? ReadAllDayDate(element, "end") : ReadDateTimeTimeZone(element, "end"),
+            StartTimeZone = IsAllDayEvent(element) ? null : ReadOriginalTimeZone(element, "originalStartTimeZone", "start"),
+            EndTimeZone = IsAllDayEvent(element) ? null : ReadOriginalTimeZone(element, "originalEndTimeZone", "end"),
             IsAllDay = IsAllDayEvent(element),
             Location = element.TryGetProperty("location", out var locationNode) ? ReadStringOrNull(locationNode, "displayName") : null,
             Organizer = ReadOrganizer(element),
@@ -296,8 +307,8 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
                 ["contentType"] = contentType,
                 ["content"] = content,
             },
-            ["start"] = CreateDateTimeTimeZoneNode(item.From),
-            ["end"] = CreateDateTimeTimeZoneNode(item.To),
+            ["start"] = CreateDateTimeTimeZoneNode(item.From, item.IsAllDay ? null : item.StartTimeZone, item.RecurrencePattern is not null),
+            ["end"] = CreateDateTimeTimeZoneNode(item.To, item.IsAllDay ? null : item.EndTimeZone, item.RecurrencePattern is not null),
             ["isAllDay"] = item.IsAllDay,
             ["location"] = new JsonObject
             {
@@ -306,7 +317,7 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
         };
 
         if (item.RecurrencePattern is not null
-            && SerializeRecurrence(item.RecurrencePattern, item.From) is JsonObject recurrenceNode)
+            && SerializeRecurrence(item.RecurrencePattern, EventTimeZoneHelper.ToLocal(item.From, item.IsAllDay ? null : item.StartTimeZone)) is JsonObject recurrenceNode)
         {
             body["recurrence"] = recurrenceNode;
         }
@@ -464,7 +475,7 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
         JsonObject range = new()
         {
             ["type"] = "noEnd",
-            ["startDate"] = start.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["startDate"] = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         };
         if (values.TryGetValue("COUNT", out string? count)
             && int.TryParse(count, CultureInfo.InvariantCulture, out int occurrences)
@@ -591,6 +602,23 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
         }
 
         return values;
+    }
+
+    /// <summary>
+    /// Reads the event's original time zone separately from the date-time response projection.
+    /// Graph normally returns start/end in UTC even for appointments created in a local zone.
+    /// </summary>
+    private static string? ReadOriginalTimeZone(JsonElement element, string originalProperty, string dateProperty)
+    {
+        string? original = ReadString(element, originalProperty);
+        if (!string.IsNullOrWhiteSpace(original))
+        {
+            return EventTimeZoneHelper.NormalizeIanaId(original);
+        }
+
+        return element.TryGetProperty(dateProperty, out var dateNode)
+            ? EventTimeZoneHelper.NormalizeIanaId(ReadString(dateNode, "timeZone"))
+            : null;
     }
 
     /// <summary>
@@ -738,14 +766,38 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     }
 
     /// <summary>
-    /// Creates the UTC dateTime/timeZone object expected by Microsoft Graph writes.
+    /// Creates a Graph dateTime/timeZone object in the event's original zone. The canonical
+    /// UTC instant remains authoritative; fall back to UTC when Graph's offsetless wall-clock
+    /// format cannot preserve the instant. Recurring writes must retain their local schedule.
     /// </summary>
-    private static JsonObject CreateDateTimeTimeZoneNode(DateTimeOffset value) =>
-        new()
+    private static JsonObject CreateDateTimeTimeZoneNode(DateTimeOffset value, string? timeZoneId, bool isRecurring)
+    {
+        string? ianaId = EventTimeZoneHelper.NormalizeIanaId(timeZoneId);
+        var local = EventTimeZoneHelper.ToLocal(value, ianaId);
+        string microsoftId = EventTimeZoneHelper.ToMicrosoftId(ianaId);
+        // Compare all known rules for a series, including unbounded recurrences: equal offsets
+        // at the first occurrence do not guarantee equal offsets at later occurrences.
+        if (EventTimeZoneHelper.TryResolve(microsoftId, out var zone)
+            && (zone.IsAmbiguousTime(local.DateTime) || zone.GetUtcOffset(value) != local.Offset
+                || (isRecurring && EventTimeZoneHelper.TryResolve(ianaId, out var originalZone) && !originalZone.HasSameRules(zone))))
         {
-            ["dateTime"] = value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss"),
-            ["timeZone"] = "UTC",
+            // Switching a series to UTC can change its calendar date, weekdays and future DST
+            // behavior. Reject before sending instead of silently changing the series schedule.
+            if (isRecurring)
+            {
+                throw new NotSupportedException("Microsoft cannot preserve this recurring event's time zone and instant without changing its schedule.");
+            }
+
+            local = value.ToUniversalTime();
+            microsoftId = "UTC";
+        }
+
+        return new JsonObject
+        {
+            ["dateTime"] = local.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
+            ["timeZone"] = microsoftId,
         };
+    }
 
     private static string? ReadString(JsonElement element, string propertyName) =>
         element.TryGetProperty(propertyName, out var property) && property.ValueKind != JsonValueKind.Null

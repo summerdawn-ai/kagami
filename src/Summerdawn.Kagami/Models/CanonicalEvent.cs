@@ -23,6 +23,16 @@ public record CanonicalEvent : CanonicalItem
     public DateTimeOffset To { get; set; }
 
     /// <summary>
+    /// Gets or sets the IANA time zone of the start instant (null means UTC or unspecified).
+    /// </summary>
+    public string? StartTimeZone { get; set; }
+
+    /// <summary>
+    /// Gets or sets the IANA time zone of the end instant (null means UTC or unspecified).
+    /// </summary>
+    public string? EndTimeZone { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the event occupies whole calendar days.
     /// </summary>
     public bool IsAllDay { get; set; }

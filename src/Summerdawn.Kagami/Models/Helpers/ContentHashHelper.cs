@@ -52,6 +52,8 @@ internal static class ContentHashHelper
     private static CanonicalEvent NormalizeEventForHash(CanonicalEvent item) =>
         item with
         {
+            StartTimeZone = item.IsAllDay ? null : EventTimeZoneHelper.ForHash(item.StartTimeZone),
+            EndTimeZone = item.IsAllDay ? null : EventTimeZoneHelper.ForHash(item.EndTimeZone),
             Description = item.Description is { Length: > MaximumCrossProviderEventDescriptionLength }
                 ? item.Description[..MaximumCrossProviderEventDescriptionLength]
                 : item.Description,
