@@ -74,7 +74,7 @@ Kagami provides commands for listing, importing, exporting, and synchronizing co
 
 Kagami provides four command groups:
 
-#### Contacts
+### Contacts
 
 Use `contacts` to list, export, import, and synchronize contacts.
 
@@ -87,7 +87,7 @@ kagami contacts sync --from Microsoft --to Google
 
 Use `kagami contacts --help` for operation-specific options such as `--filter`, `--prune`, `--what-if`, `--full`, and `--force`.
 
-#### Events
+### Events
 
 Use `events` to list, export, import, and synchronize calendar events.
 
@@ -100,7 +100,7 @@ kagami events sync --from WorkCalendar --to ArchiveCalendar
 
 Use `kagami events --help` for operation-specific options.
 
-#### Jobs
+### Jobs
 
 Use `jobs` to inspect and reset persisted synchronization state:
 
@@ -111,7 +111,7 @@ kagami jobs reset --all
 kagami jobs unlock --key contacts:Microsoft:Google
 ```
 
-#### Endpoints
+### Endpoints
 
 Use `endpoints` to inspect configured endpoints and manage cached Google OAuth credentials:
 
@@ -123,7 +123,7 @@ kagami endpoints logout --endpoint Google
 
 Microsoft client credentials do not use interactive login. Run any command with `--help` to see its complete option set.
 
-#### Common Flags
+### Common Flags
 
 Common flags for some or all commands include:
 

@@ -59,7 +59,7 @@ public sealed class MicrosoftEventsConnectorTests
         Assert.Contains(result.Items, e => e.Provenance.ProviderId == "accepted-1");
         Assert.DoesNotContain(result.Items, e => e.Provenance.ProviderId == "pending-1");
         Assert.Contains(result.Items, e => e.Provenance.ProviderId == "organizer-1");
-        Assert.Equal("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=abc", result.Cursor);
+        Assert.Equal("v2:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=abc", result.Cursor);
         Assert.Single(handler.RequestUris);
         Assert.Contains("/v1.0/users/user%40contoso.com/events/delta", handler.RequestUris[0], StringComparison.Ordinal);
         Assert.Contains("startDateTime=", handler.RequestUris[0], StringComparison.Ordinal);
@@ -136,7 +136,7 @@ public sealed class MicrosoftEventsConnectorTests
 
         var item = Assert.Single(result.Items);
         Assert.Equal("Updated First Page", item.Title);
-        Assert.Equal("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=final", result.Cursor);
+        Assert.Equal("v2:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=final", result.Cursor);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class MicrosoftEventsConnectorTests
             }
             """);
 
-        var result = await connector.GetCursorItemsAsync("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=previous", CancellationToken.None);
+        var result = await connector.GetCursorItemsAsync("v2:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=previous", CancellationToken.None);
 
         var deleted = Assert.Single(result.Items);
         Assert.True(deleted.IsDeleted);
@@ -167,7 +167,7 @@ public sealed class MicrosoftEventsConnectorTests
         var connector = CreateConnector(new SequenceHttpHandler(CreateResponse(System.Net.HttpStatusCode.Gone, """{"error":{"code":"SyncStateNotFound"}}""")));
 
         await Assert.ThrowsAsync<ExpiredCursorException>(() =>
-            connector.GetCursorItemsAsync("event-zones-v1:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=expired", CancellationToken.None));
+            connector.GetCursorItemsAsync("v2:https://graph.microsoft.com/v1.0/users/user@contoso.com/events/delta?$deltatoken=expired", CancellationToken.None));
     }
 
     [Fact]

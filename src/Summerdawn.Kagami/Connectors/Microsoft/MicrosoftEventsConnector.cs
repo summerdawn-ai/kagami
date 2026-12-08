@@ -24,9 +24,10 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     // Request immutable ids to avoid Graph returning a new id if an event is moved.
     private const string ImmutableIdPreference = "IdType=\"ImmutableId\"";
     private const int PageSize = 100;
-    // Graph delta links retain the projection of the original query. Invalidate old links
-    // once so incremental reads request originalStartTimeZone and originalEndTimeZone too.
-    private const string CursorPrefix = "event-zones-v1:";
+    // Graph delta links retain a projection of the original query. Version cursors when stored
+    // in the database so we can identify and invalidate cursors from previous versions
+    // that have a different projection.
+    private const string CursorVersionPrefix = "v2:";
     private const string SelectFields = "id,subject,body,start,end,originalStartTimeZone,originalEndTimeZone,isAllDay,location,organizer,attendees,responseStatus,responseRequested,isOrganizer,recurrence,iCalUId,lastModifiedDateTime,changeKey";
     private readonly string collectionPath = GetCollectionPath(endpointName, endpoint);
 
@@ -57,12 +58,12 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     public async Task<ItemSet<CanonicalEvent>> GetCursorItemsAsync(string? cursor, CancellationToken cancellationToken = default)
     {
         bool usingSavedCursor = cursor is not null;
-        if (usingSavedCursor && !cursor!.StartsWith(CursorPrefix, StringComparison.Ordinal))
+        if (usingSavedCursor && !cursor!.StartsWith(CursorVersionPrefix, StringComparison.Ordinal))
         {
             throw new ExpiredCursorException("Microsoft event cursor predates time-zone preservation.");
         }
 
-        string requestUri = cursor?[CursorPrefix.Length..]
+        string requestUri = cursor?[CursorVersionPrefix.Length..]
             ?? $"{collectionPath}/delta?$select={Uri.EscapeDataString(SelectFields)}&startDateTime={Uri.EscapeDataString(GetFullLoadStartDateTime(DateTimeOffset.UtcNow))}";
         List<CanonicalEvent> items = [];
         string? finalCursor = null;
@@ -83,7 +84,7 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
         // A provider can repeat an item across pages; retain its final observation, including a later deletion.
         items = items.GroupBy(static item => item.Provenance.ProviderId, StringComparer.Ordinal).Select(static group => group.Last()).ToList();
 
-        return new ItemSet<CanonicalEvent>(items, finalCursor is null ? null : CursorPrefix + finalCursor);
+        return new ItemSet<CanonicalEvent>(items, finalCursor is null ? null : CursorVersionPrefix + finalCursor);
     }
 
     /// <summary>

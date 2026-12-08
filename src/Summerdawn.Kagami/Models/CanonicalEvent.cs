@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Serialization;
 
 namespace Summerdawn.Kagami.Models;
 
@@ -26,13 +25,11 @@ public record CanonicalEvent : CanonicalItem
     /// <summary>
     /// Gets or sets the IANA time zone of the start instant (null means UTC or unspecified).
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StartTimeZone { get; set; }
 
     /// <summary>
     /// Gets or sets the IANA time zone of the end instant (null means UTC or unspecified).
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EndTimeZone { get; set; }
 
     /// <summary>
