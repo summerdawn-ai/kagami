@@ -290,9 +290,7 @@ public sealed class JobExecutor(
             // --- Apply destination→source ---
             _ = await syncActionExecutor.ApplyActionsAsync(actionsToSource, direction: DestinationToSource, job, confirm, cancellationToken);
 
-            // --- Record links for content-identical pairs ---
-            // None actions carry both sides with identical content; update the link row so
-            // subsequent runs can short-circuit correctly via HasChanged.
+            // --- Record observed baselines for unchanged links ---
             await RecordNoneActionsAsync(job.JobKey, actionsNone, cancellationToken);
 
             // --- Persist cursors ---
@@ -478,8 +476,7 @@ public sealed class JobExecutor(
     }
 
     /// <summary>
-    /// Records or updates link rows for <see cref="SyncActionKind.None"/> actions, where both
-    /// sides were already carrying identical content and no write was required.
+    /// Records observed link baselines for <see cref="SyncActionKind.None"/> actions without a provider write.
     /// </summary>
     /// <remarks>
     /// Ensures that the link table always reflects the latest observed IDs and hashes so
@@ -498,7 +495,8 @@ public sealed class JobExecutor(
             var sourceItem = action.Link.SourceItem;
             var destinationItem = action.Link.DestinationItem;
 
-            if (sourceItem is null || destinationItem is null)
+            // A new link requires both identities; a delta can refresh just one side of an existing link.
+            if (action.Link.PersistedState is null && (sourceItem is null || destinationItem is null))
             {
                 continue;
             }
@@ -510,12 +508,21 @@ public sealed class JobExecutor(
                     OriginSide = action.Direction == SourceToDestination ? "Source" : "Destination",
                 };
 
-            link.SourceId = sourceItem.Provenance.ProviderId;
-            link.DestinationId = destinationItem.Provenance.ProviderId;
-            link.SourceVersion = sourceItem.Provenance.Version;
-            link.DestinationVersion = destinationItem.Provenance.Version;
-            link.SourceHash = sourceItem.Provenance.ContentHash;
-            link.DestinationHash = destinationItem.Provenance.ContentHash;
+            // Preserve the baseline of any side omitted from the delta response.
+            if (sourceItem is not null)
+            {
+                link.SourceId = sourceItem.Provenance.ProviderId;
+                link.SourceVersion = sourceItem.Provenance.Version;
+                link.SourceHash = sourceItem.Provenance.ContentHash;
+            }
+
+            if (destinationItem is not null)
+            {
+                link.DestinationId = destinationItem.Provenance.ProviderId;
+                link.DestinationVersion = destinationItem.Provenance.Version;
+                link.DestinationHash = destinationItem.Provenance.ContentHash;
+            }
+
             link.LastSyncedAt = DateTimeOffset.UtcNow;
             link.LastSyncResult = "unchanged";
             await linkStateRepo.UpsertAsync(link, cancellationToken);

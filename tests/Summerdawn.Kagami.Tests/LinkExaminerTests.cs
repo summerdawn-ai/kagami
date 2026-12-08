@@ -80,7 +80,8 @@ public sealed class LinkExaminerTests
         var options = new JobOptions { SyncMode = SyncMode.Bidirectional };
         var planner = new SyncActionPlanner(new LinkCreator(NullLogger<LinkCreator>.Instance));
 
-        Assert.Empty(planner.PlanActions(options, [source], [destination], [baseline]));
+        var unchangedAction = Assert.Single(planner.PlanActions(options, [source], [destination], [baseline]));
+        Assert.Equal(SyncActionKind.None, unchangedAction.Kind);
 
         var edited = sourceChanged ? source : destination;
         edited.Description = "Edited";
