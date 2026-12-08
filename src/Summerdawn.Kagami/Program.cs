@@ -1122,7 +1122,7 @@ public static class Program
         configBuilder.AddJsonFile(Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json"), optional: true);
         configBuilder.AddEnvironmentVariables();
 
-        configBuilder.AddKagamiSettings(noDefaultSettings, noApplicationDataSettings: false, settingsFiles, verboseSettings);
+        configBuilder.AddKagamiSettings(noDefaultSettings, noApplicationDataSettings: false, Array.ConvertAll(settingsFiles, Path.GetFullPath), verboseSettings);
         var config = configBuilder.Build();
 
         var services = new ServiceCollection();
