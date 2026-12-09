@@ -23,8 +23,7 @@ public enum SyncActionKind
     /// </summary>
     Skip,
     /// <summary>
-    /// Specifies that no write is required because both sides already carry identical content.
-    /// Link state is updated to reflect the latest observed provenance on both sides.
+    /// Specifies that observed link state should be recorded without modifying either provider.
     /// </summary>
-    None,
+    Record,
 }

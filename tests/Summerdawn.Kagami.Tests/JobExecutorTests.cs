@@ -837,7 +837,8 @@ public sealed class JobExecutorTests : IDisposable
         await endpointCursorRepository.SetCursorAsync(jobKey, "endpointA", string.Empty, "-1");
         await endpointCursorRepository.SetCursorAsync(jobKey, "endpointB", string.Empty, "-1");
 
-        var executor = CreateExecutor();
+        InMemoryLogger<SyncActionExecutor> syncLogger = new();
+        var executor = CreateExecutor(syncLogger: syncLogger);
         var result = await executor.ExecuteJobAsync(new Job<CanonicalEvent>(jobKey, CreateJobOptions(), source, destination), whatIf);
 
         Assert.True(result.Succeeded);
@@ -845,6 +846,11 @@ public sealed class JobExecutorTests : IDisposable
         var link = Assert.Single(await linkStateRepository.GetByPartitionAsync(jobKey));
         Assert.Equal(!whatIf && sourceChanged ? "v2" : "v1", link.SourceVersion);
         Assert.Equal(!whatIf && !sourceChanged ? "v2" : "v1", link.DestinationVersion);
+
+        if (whatIf)
+        {
+            Assert.Contains(syncLogger.Entries, entry => entry.StartsWith("What-If: Record event ", StringComparison.Ordinal));
+        }
     }
 
     private JobExecutor CreateExecutor(

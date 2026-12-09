@@ -273,7 +273,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             var skipDirection = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination;
             return new SyncAction<TItem>
             {
-                Kind = None,
+                Kind = Record,
                 Direction = skipDirection,
                 Link = examined,
                 Reason = "Content identical on both sides",
@@ -288,7 +288,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
         {
             return new SyncAction<TItem>
             {
-                Kind = None,
+                Kind = Record,
                 Direction = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination,
                 Link = examined,
                 Reason = "Content unchanged; provider version changed",
@@ -356,7 +356,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// When <see cref="JobOptions.Force"/> is set, the content-sameness check is bypassed and
     /// the configured conflict policy chooses the write direction, consistent with persisted
     /// links. Without <c>--force</c>, identical content on both sides produces a
-    /// <see cref="SyncActionKind.Skip"/> so that already-in-sync pairs are registered without a
+    /// <see cref="SyncActionKind.Record"/> so that already-in-sync pairs are registered without a
     /// redundant round-trip write.
     /// </remarks>
     private static SyncAction<TItem>? PlanInferredLink<TItem>(ExaminedLink<TItem> examined, JobOptions jobOptions)
@@ -374,7 +374,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             var skipDirection = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination;
             return new SyncAction<TItem>
             {
-                Kind = None,
+                Kind = Record,
                 Direction = skipDirection,
                 Link = examined,
                 Reason = "Content identical on both sides",

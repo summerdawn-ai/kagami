@@ -252,13 +252,13 @@ public sealed class JobExecutor(
 
         var orderedActions = OrderActionsByUserDisplay(actions).ToList();
         var actionsSkip = orderedActions.Where(a => a.Kind == Skip).ToList();
-        var actionsNone = orderedActions.Where(a => a.Kind == None).ToList();
-        var actionsToDestination = orderedActions.Where(a => a.Direction == SourceToDestination && a.Kind is not Skip and not None).ToList();
-        var actionsToSource = orderedActions.Where(a => a.Direction == DestinationToSource && a.Kind is not Skip and not None).ToList();
+        var actionsRecord = orderedActions.Where(a => a.Kind == Record).ToList();
+        var actionsToDestination = orderedActions.Where(a => a.Direction == SourceToDestination && a.Kind is not Skip and not Record).ToList();
+        var actionsToSource = orderedActions.Where(a => a.Direction == DestinationToSource && a.Kind is not Skip and not Record).ToList();
 
         logger.LogInformation(
             "Done determining changes: {Unchanged} unchanged, {Updates} updates, {Creates} creates, {Deletes} deletes, {Skips} skips.",
-            actionsNone.Count,
+            actionsRecord.Count,
             orderedActions.Count(a => a.Kind == Update),
             orderedActions.Count(a => a.Kind == Create),
             orderedActions.Count(a => a.Kind == Delete),
@@ -291,7 +291,7 @@ public sealed class JobExecutor(
             _ = await syncActionExecutor.ApplyActionsAsync(actionsToSource, direction: DestinationToSource, job, confirm, cancellationToken);
 
             // --- Record observed baselines for unchanged links ---
-            await RecordNoneActionsAsync(job.JobKey, actionsNone, cancellationToken);
+            await RecordActionsAsync(job.JobKey, actionsRecord, cancellationToken);
 
             // --- Persist cursors ---
             if (sourceItemSet.Cursor is not null)
@@ -476,7 +476,7 @@ public sealed class JobExecutor(
     }
 
     /// <summary>
-    /// Records observed link baselines for <see cref="SyncActionKind.None"/> actions without a provider write.
+    /// Records observed link baselines for <see cref="SyncActionKind.Record"/> actions without a provider write.
     /// </summary>
     /// <remarks>
     /// Ensures that the link table always reflects the latest observed IDs and hashes so
@@ -485,12 +485,12 @@ public sealed class JobExecutor(
     /// an unresolved disagreement, and omitting them causes <c>--full</c> resync to
     /// re-surface the conflict rather than silently ignoring it.
     /// </remarks>
-    private async Task RecordNoneActionsAsync<TItem>(
+    private async Task RecordActionsAsync<TItem>(
         string partitionKey,
-        IReadOnlyList<SyncAction<TItem>> unchangedActions,
+        IReadOnlyList<SyncAction<TItem>> recordActions,
         CancellationToken cancellationToken) where TItem : CanonicalItem
     {
-        foreach (var action in unchangedActions)
+        foreach (var action in recordActions)
         {
             var sourceItem = action.Link.SourceItem;
             var destinationItem = action.Link.DestinationItem;
@@ -542,7 +542,7 @@ public sealed class JobExecutor(
             Update => 1,
             Delete => 2,
             Skip => 3,
-            None => 4,
+            Record => 4,
             _ => int.MaxValue,
         };
 }
