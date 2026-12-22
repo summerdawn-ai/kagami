@@ -5,7 +5,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Models;
 
@@ -465,9 +464,9 @@ public sealed class GoogleEventsConnectorTests
         new HttpClient(new SequenceHttpHandler()),
         tokenCache);
 
-        var endpoint = new EndpointOptions
+        var endpoint = new EndpointDefinition
         {
-            Type = EndpointOptions.GoogleEvents,
+            Type = EndpointDefinition.GoogleEvents,
             Properties = [],
         };
 

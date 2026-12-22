@@ -1,9 +1,11 @@
-namespace Summerdawn.Kagami.Configuration;
+using Summerdawn.Kagami.Authentication;
+
+namespace Summerdawn.Kagami.Connectors;
 
 /// <summary>
 /// Represents a named, typed endpoint configuration.
 /// </summary>
-public sealed class EndpointOptions
+public sealed class EndpointDefinition
 {
     /// <summary>
     /// The connector type identifier for all supported Google resources.
@@ -43,7 +45,7 @@ public sealed class EndpointOptions
     /// <summary>
     /// Gets or sets the inline credential configuration.
     /// </summary>
-    public CredentialOptions Credential { get; set; } = new();
+    public CredentialDefinition Credential { get; set; } = new();
 
     /// <summary>
     /// Gets or sets additional provider-specific settings (e.g., calendar ID, contacts folder).

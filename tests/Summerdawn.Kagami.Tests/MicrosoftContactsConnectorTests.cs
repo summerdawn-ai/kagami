@@ -8,7 +8,6 @@ using Azure.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Models;
 
@@ -22,9 +21,9 @@ public sealed class MicrosoftContactsConnectorTests
     {
         var handler = new FakeHttpHandler(responseJsons);
         var httpClient = new HttpClient(handler);
-        var endpoint = new EndpointOptions
+        var endpoint = new EndpointDefinition
         {
-            Type = EndpointOptions.MicrosoftContacts,
+            Type = EndpointDefinition.MicrosoftContacts,
             Properties = new Dictionary<string, string> { ["userId"] = "user@example.com" },
         };
         var credential = new MicrosoftClientCredential(new FakeTokenCredential());

@@ -31,7 +31,7 @@ internal static class ConfigurationBuilderExtensions
         {
             // Host builders already add environment variables; keep settings files below that source.
             int? environmentVariablesPosition = configurationBuilder.GetEnvironmentVariablesPosition();
-            configurationBuilder.AddJsonFile(Path.Combine(KagamiOptions.DefaultDataDirectory, "appsettings.json"), optional: true, environmentVariablesPosition);
+            configurationBuilder.AddJsonFile(Path.Combine(KagamiSection.DefaultDataDirectory, "appsettings.json"), optional: true, environmentVariablesPosition);
         }
 
         if (settingsFileNames.Length > 0)

@@ -1,13 +1,12 @@
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Models;
 using Summerdawn.Kagami.Persistence;
 
-using static Summerdawn.Kagami.Configuration.ConflictPolicy;
-using static Summerdawn.Kagami.Configuration.DeletePolicy;
-using static Summerdawn.Kagami.Configuration.SyncMode;
+using static Summerdawn.Kagami.Engine.ConflictPolicy;
+using static Summerdawn.Kagami.Engine.DeletePolicy;
 using static Summerdawn.Kagami.Engine.SideActivity;
 using static Summerdawn.Kagami.Engine.SyncActionKind;
 using static Summerdawn.Kagami.Engine.SyncDirection;
+using static Summerdawn.Kagami.Engine.SyncMode;
 
 namespace Summerdawn.Kagami.Engine;
 
@@ -31,12 +30,12 @@ namespace Summerdawn.Kagami.Engine;
 ///   </item>
 ///   <item>
 ///     <term>Action mapping</term>
-///     <description>Translates observed activity together with <see cref="JobOptions"/> into
+///     <description>Translates observed activity together with <see cref="JobDefinition"/> into
 ///     proposed <see cref="SyncAction{TItem}"/> instances.</description>
 ///   </item>
 /// </list>
 /// <para>
-/// <see cref="JobOptions.Force"/> bypasses per-item change detection for both persisted and
+/// <see cref="JobDefinition.Force"/> bypasses per-item change detection for both persisted and
 /// inferred links, treating matched items as changed even when their content appears identical.
 /// The configured sync direction and conflict policy still choose which side is written, if any.
 /// Use <c>--force</c> only when normal change detection via version or content hash is known to
@@ -49,7 +48,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// <summary>
     /// Computes the full set of sync actions from current snapshots of both sides and existing links.
     /// </summary>
-    /// <param name="jobOptions">Options governing the current sync run.</param>
+    /// <param name="jobDefinition">Defines the current sync run.</param>
     /// <param name="sourceItems">
     /// Raw (unfiltered) items observed on the source side in this run.  When a cursor is
     /// available these are the delta items only; when performing a full scan they are all items.
@@ -62,7 +61,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// that are genuinely unchanged.
     /// </param>
     public IReadOnlyList<SyncAction<TItem>> PlanActions<TItem>(
-        JobOptions jobOptions,
+        JobDefinition jobDefinition,
         IReadOnlyList<TItem> sourceItems,
         IReadOnlyList<TItem> destinationItems,
         IReadOnlyList<LinkStateRow> existingLinks,
@@ -73,8 +72,8 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
 
         foreach (var link in links)
         {
-            var examined = LinkExaminer.Examine(link, jobOptions, filter);
-            var action = MapToAction(examined, jobOptions);
+            var examined = LinkExaminer.Examine(link, jobDefinition, filter);
+            var action = MapToAction(examined, jobDefinition);
             if (action != null)
             {
                 actions.Add(action);
@@ -98,7 +97,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// persisted links use baselines, inferred links establish a safe match, and unmatched or
     /// ambiguous links avoid unsafe writes.
     /// </remarks>
-    private static SyncAction<TItem>? MapToAction<TItem>(ExaminedLink<TItem> examined, JobOptions jobOptions)
+    private static SyncAction<TItem>? MapToAction<TItem>(ExaminedLink<TItem> examined, JobDefinition jobDefinition)
         where TItem : CanonicalItem
     {
         // Irrelevant links must not produce writes or noisy skips, even when previously synced.
@@ -109,10 +108,10 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
 
         return examined.Kind switch
         {
-            LinkKind.Persisted => PlanPersistedLink(examined, jobOptions),
-            LinkKind.Inferred => PlanInferredLink(examined, jobOptions),
-            LinkKind.Unmatched => PlanUnmatchedLink(examined, jobOptions),
-            LinkKind.Ambiguous => PlanAmbiguousLink(examined, jobOptions),
+            LinkKind.Persisted => PlanPersistedLink(examined, jobDefinition),
+            LinkKind.Inferred => PlanInferredLink(examined, jobDefinition),
+            LinkKind.Unmatched => PlanUnmatchedLink(examined, jobDefinition),
+            LinkKind.Ambiguous => PlanAmbiguousLink(examined, jobDefinition),
             _ => null,
         };
     }
@@ -130,11 +129,11 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// safely. Normal mode first handles terminal deletion state, then deletion propagation, and
     /// finally update/conflict planning when both items remain in scope.
     /// </remarks>
-    private static SyncAction<TItem>? PlanPersistedLink<TItem>(ExaminedLink<TItem> examined, JobOptions jobOptions)
+    private static SyncAction<TItem>? PlanPersistedLink<TItem>(ExaminedLink<TItem> examined, JobDefinition jobDefinition)
         where TItem : CanonicalItem
     {
         var row = examined.PersistedState!;
-        bool force = jobOptions.Force;
+        bool force = jobDefinition.Force;
 
         // MovedOutOfScope is treated the same as Deleted for delete propagation: the item no
         // longer belongs to the mirrored sync set, so we should remove the mirrored copy.
@@ -156,7 +155,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
 
             if (destinationIsGone)
             {
-                if (jobOptions.SyncMode != Reverse)
+                if (jobDefinition.SyncMode != Reverse)
                 {
                     return new SyncAction<TItem>
                     {
@@ -186,8 +185,8 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             // --- Source gone ---
             if (sourceIsGone)
             {
-                if (jobOptions.SyncMode != Reverse
-                    && jobOptions.DeletePolicy != Ignore
+                if (jobDefinition.SyncMode != Reverse
+                    && jobDefinition.DeletePolicy != Ignore
                     && row.DestinationId != null
                     && examined.DestinationActivity != Deleted)
                 {
@@ -200,7 +199,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
                     };
                 }
 
-                string sourceSkipReason = jobOptions.DeletePolicy == Ignore
+                string sourceSkipReason = jobDefinition.DeletePolicy == Ignore
                     ? "Source item absent but delete policy is Ignore"
                     : "Source item absent but sync direction does not propagate source-side deletions";
 
@@ -219,7 +218,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
                 if (examined.DestinationActivity == Absent)
                 {
                     // Destination was never created; create it now if mode allows.
-                    if (jobOptions.SyncMode != Reverse)
+                    if (jobDefinition.SyncMode != Reverse)
                     {
                         return new SyncAction<TItem>
                         {
@@ -234,7 +233,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
                 }
 
                 // Destination is Deleted.
-                if (jobOptions.SyncMode != Forward && jobOptions.DeletePolicy != Ignore)
+                if (jobDefinition.SyncMode != Forward && jobDefinition.DeletePolicy != Ignore)
                 {
                     return new SyncAction<TItem>
                     {
@@ -245,7 +244,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
                     };
                 }
 
-                string destinationSkipReason = jobOptions.SyncMode == Forward
+                string destinationSkipReason = jobDefinition.SyncMode == Forward
                     ? "Destination item absent but sync direction does not propagate destination-side deletions"
                     : "Destination item absent but delete policy is Ignore";
 
@@ -270,7 +269,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
 
         if (!force && (sourceChanged || destinationChanged) && contentIdentical)
         {
-            var skipDirection = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination;
+            var skipDirection = jobDefinition.SyncMode == Reverse ? DestinationToSource : SourceToDestination;
             return new SyncAction<TItem>
             {
                 Kind = Record,
@@ -289,32 +288,32 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             return new SyncAction<TItem>
             {
                 Kind = Record,
-                Direction = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination,
+                Direction = jobDefinition.SyncMode == Reverse ? DestinationToSource : SourceToDestination,
                 Link = examined,
                 Reason = "Content unchanged; provider version changed",
             };
         }
 
-        var action = jobOptions.SyncMode switch
+        var action = jobDefinition.SyncMode switch
         {
             Forward when !sourceChanged => null,
-            Forward when destinationChanged => ResolveConflict(examined, SourceToDestination, jobOptions),
+            Forward when destinationChanged => ResolveConflict(examined, SourceToDestination, jobDefinition),
             Forward => new SyncAction<TItem>
             {
                 Kind = Update,
                 Direction = SourceToDestination,
                 Link = examined,
-                ReasonKind = GetUpdateReason(jobOptions, contentIdentical),
+                ReasonKind = GetUpdateReason(jobDefinition, contentIdentical),
             },
 
             Reverse when !destinationChanged => null,
-            Reverse when sourceChanged => ResolveConflict(examined, DestinationToSource, jobOptions),
+            Reverse when sourceChanged => ResolveConflict(examined, DestinationToSource, jobDefinition),
             Reverse => new SyncAction<TItem>
             {
                 Kind = Update,
                 Direction = DestinationToSource,
                 Link = examined,
-                ReasonKind = GetUpdateReason(jobOptions, contentIdentical),
+                ReasonKind = GetUpdateReason(jobDefinition, contentIdentical),
             },
 
             // Bidirectional
@@ -324,16 +323,16 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
                 Kind = Update,
                 Direction = SourceToDestination,
                 Link = examined,
-                ReasonKind = GetUpdateReason(jobOptions, contentIdentical),
+                ReasonKind = GetUpdateReason(jobDefinition, contentIdentical),
             },
             _ when !sourceChanged => new SyncAction<TItem>
             {
                 Kind = Update,
                 Direction = DestinationToSource,
                 Link = examined,
-                ReasonKind = GetUpdateReason(jobOptions, contentIdentical),
+                ReasonKind = GetUpdateReason(jobDefinition, contentIdentical),
             },
-            _ => ResolveBidirectionalConflict(examined, jobOptions),
+            _ => ResolveBidirectionalConflict(examined, jobDefinition),
         };
 
         return ApplyForceReason(
@@ -353,13 +352,13 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// Plans an action for a link inferred by similarity matching; no persisted state exists.
     /// </summary>
     /// <remarks>
-    /// When <see cref="JobOptions.Force"/> is set, the content-sameness check is bypassed and
+    /// When <see cref="JobDefinition.Force"/> is set, the content-sameness check is bypassed and
     /// the configured conflict policy chooses the write direction, consistent with persisted
     /// links. Without <c>--force</c>, identical content on both sides produces a
     /// <see cref="SyncActionKind.Record"/> so that already-in-sync pairs are registered without a
     /// redundant round-trip write.
     /// </remarks>
-    private static SyncAction<TItem>? PlanInferredLink<TItem>(ExaminedLink<TItem> examined, JobOptions jobOptions)
+    private static SyncAction<TItem>? PlanInferredLink<TItem>(ExaminedLink<TItem> examined, JobDefinition jobDefinition)
         where TItem : CanonicalItem
     {
         // An inferred link may only be produced when neither side was previously linked.
@@ -369,9 +368,9 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
 
         // Without --force: skip the write when both sides already carry identical content.
         // Under --force: bypass this guard and resolve the matched pair as a conflict.
-        if (!jobOptions.Force && ContentHashHelper.HaveIdenticalContent(source, dest))
+        if (!jobDefinition.Force && ContentHashHelper.HaveIdenticalContent(source, dest))
         {
-            var skipDirection = jobOptions.SyncMode == Reverse ? DestinationToSource : SourceToDestination;
+            var skipDirection = jobDefinition.SyncMode == Reverse ? DestinationToSource : SourceToDestination;
             return new SyncAction<TItem>
             {
                 Kind = Record,
@@ -381,16 +380,16 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             };
         }
 
-        if (jobOptions.Force)
+        if (jobDefinition.Force)
         {
             // With no stored baseline, force treats a matched pair as changed on both sides.
             // Apply the same conflict policy as persisted pairs rather than privileging the
             // source merely because the link was inferred during this run.
-            var action = jobOptions.SyncMode switch
+            var action = jobDefinition.SyncMode switch
             {
-                Reverse => ResolveConflict(examined, DestinationToSource, jobOptions),
-                Bidirectional => ResolveBidirectionalConflict(examined, jobOptions),
-                _ => ResolveConflict(examined, SourceToDestination, jobOptions),
+                Reverse => ResolveConflict(examined, DestinationToSource, jobDefinition),
+                Bidirectional => ResolveBidirectionalConflict(examined, jobDefinition),
+                _ => ResolveConflict(examined, SourceToDestination, jobDefinition),
             };
 
             return ApplyForceReason(
@@ -402,7 +401,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
                 destinationModified: false);
         }
 
-        return jobOptions.SyncMode == Reverse
+        return jobDefinition.SyncMode == Reverse
             ? new SyncAction<TItem>
             {
                 Kind = Update,
@@ -426,13 +425,13 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// <summary>
     /// Plans an action for a one-sided link where no matching item was found on the other side.
     /// </summary>
-    private static SyncAction<TItem>? PlanUnmatchedLink<TItem>(ExaminedLink<TItem> examined, JobOptions jobOptions)
+    private static SyncAction<TItem>? PlanUnmatchedLink<TItem>(ExaminedLink<TItem> examined, JobDefinition jobDefinition)
         where TItem : CanonicalItem
     {
         if (examined.SourceItem != null)
         {
             // Source-only: create on destination (unless restricted by SyncMode).
-            if (jobOptions.SyncMode == Reverse)
+            if (jobDefinition.SyncMode == Reverse)
             {
                 return null;
             }
@@ -451,9 +450,9 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
             // Destination-only: no source match found.
             // In Forward mode with Mirror policy on a full scan, the source is authoritative
             // so this item should be deleted from the destination.
-            if (jobOptions.SyncMode == Forward)
+            if (jobDefinition.SyncMode == Forward)
             {
-                if (jobOptions.DeletePolicy == Mirror && jobOptions.Full)
+                if (jobDefinition.DeletePolicy == Mirror && jobDefinition.Full)
                 {
                     return new SyncAction<TItem>
                     {
@@ -487,13 +486,13 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// Plans a skip action for an ambiguous link, or returns <c>null</c> when the sync mode
     /// does not process the active side.
     /// </summary>
-    private static SyncAction<TItem>? PlanAmbiguousLink<TItem>(ExaminedLink<TItem> examined, JobOptions jobOptions)
+    private static SyncAction<TItem>? PlanAmbiguousLink<TItem>(ExaminedLink<TItem> examined, JobDefinition jobDefinition)
         where TItem : CanonicalItem
     {
         if (examined.SourceItem != null)
         {
             // Source-side ambiguity: relevant only when mode processes source→destination.
-            if (jobOptions.SyncMode == Reverse)
+            if (jobDefinition.SyncMode == Reverse)
             {
                 return null;
             }
@@ -510,7 +509,7 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
         if (examined.DestinationItem != null)
         {
             // Destination-side ambiguity (contested target): relevant only when mode processes destination→source.
-            if (jobOptions.SyncMode == Forward)
+            if (jobDefinition.SyncMode == Forward)
             {
                 return null;
             }
@@ -541,26 +540,26 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// </remarks>
     private static SyncAction<TItem> ResolveBidirectionalConflict<TItem>(
         ExaminedLink<TItem> examined,
-        JobOptions jobOptions) where TItem : CanonicalItem
+        JobDefinition jobDefinition) where TItem : CanonicalItem
     {
-        var direction = jobOptions.ConflictPolicy switch
+        var direction = jobDefinition.ConflictPolicy switch
         {
             DestinationWins => DestinationToSource,
             LastWriteWins when !SourceWinsLastWriteWins(examined, SourceToDestination) => DestinationToSource,
             _ => SourceToDestination,
         };
 
-        return ResolveConflict(examined, direction, jobOptions);
+        return ResolveConflict(examined, direction, jobDefinition);
     }
 
     /// <summary>
-    /// Resolves a conflict using the configured <see cref="JobOptions.ConflictPolicy"/>.
+    /// Resolves a conflict using the configured <see cref="JobDefinition.ConflictPolicy"/>.
     /// </summary>
     private static SyncAction<TItem> ResolveConflict<TItem>(
         ExaminedLink<TItem> examined,
         SyncDirection direction,
-        JobOptions jobOptions) where TItem : CanonicalItem =>
-        jobOptions.ConflictPolicy switch
+        JobDefinition jobDefinition) where TItem : CanonicalItem =>
+        jobDefinition.ConflictPolicy switch
         {
             SourceWins when direction == SourceToDestination => new SyncAction<TItem>
             {
@@ -687,10 +686,10 @@ public sealed class SyncActionPlanner(LinkCreator linkCreator)
     /// only when it overrides the otherwise-identical-content no-op. A force run with different
     /// content still reports the genuine difference as newer.
     /// </remarks>
-    private static SyncActionReasonKind GetUpdateReason(JobOptions jobOptions, bool contentIdentical) =>
-        jobOptions.Force && contentIdentical
+    private static SyncActionReasonKind GetUpdateReason(JobDefinition jobDefinition, bool contentIdentical) =>
+        jobDefinition.Force && contentIdentical
             ? SyncActionReasonKind.Forced
-            : jobOptions.Full || jobOptions.Force
+            : jobDefinition.Full || jobDefinition.Force
                 ? SyncActionReasonKind.Newer
                 : SyncActionReasonKind.Default;
 

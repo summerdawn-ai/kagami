@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
 using Summerdawn.Kagami.Persistence;
@@ -290,9 +289,9 @@ public sealed class ForceSyncTests : IDisposable
     }
 
     private Job<CanonicalContact> CreateJob(string jobKey, bool force = false, bool full = false, string? filter = null) =>
-        new(jobKey, CreateJobOptions(force, full, filter), sourceConnector, destinationConnector);
+        new(jobKey, CreateJobDefinition(force, full, filter), sourceConnector, destinationConnector);
 
-    private static JobOptions CreateJobOptions(bool force = false, bool full = false, string? filter = null) => new()
+    private static JobDefinition CreateJobDefinition(bool force = false, bool full = false, string? filter = null) => new()
     {
         SourceEndpointName = "endpointA",
         DestinationEndpointName = "endpointB",

@@ -1,4 +1,4 @@
-namespace Summerdawn.Kagami.Configuration;
+namespace Summerdawn.Kagami.Engine;
 
 /// <summary>
 /// Specifies the direction and mode in which items are synchronized.
