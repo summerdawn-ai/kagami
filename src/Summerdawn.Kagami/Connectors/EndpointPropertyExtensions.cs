@@ -1,10 +1,10 @@
-namespace Summerdawn.Kagami.Configuration;
+namespace Summerdawn.Kagami.Connectors;
 
 /// <summary>
 /// Provides extension methods for reading typed values from an endpoint's property dictionary.
 /// Key lookups are case-insensitive.
 /// </summary>
-internal static class EndpointOptionsExtensions
+internal static class EndpointPropertyExtensions
 {
     /// <summary>
     /// Returns the required value for the named property.

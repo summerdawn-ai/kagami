@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
+using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.DependencyInjection;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
@@ -1040,7 +1040,7 @@ public static class Program
             bool verboseSettings = parseResult.GetValue(verboseOption);
 
             using var provider = BuildServiceProvider(settingsFiles, noDefaultSettings, verboseSettings);
-            var options = provider.GetRequiredService<KagamiOptions>();
+            var options = provider.GetRequiredService<IOptions<EndpointCommandOptions>>().Value;
             var manager = provider.GetRequiredService<CredentialManager>();
             var endpoints = manager.List(options.Endpoints);
 
@@ -1073,7 +1073,7 @@ public static class Program
             bool verboseSettings = parseResult.GetValue(verboseOption);
 
             await using var provider = BuildServiceProvider(settingsFiles, noDefaultSettings, verboseSettings);
-            var options = provider.GetRequiredService<KagamiOptions>();
+            var options = provider.GetRequiredService<IOptions<EndpointCommandOptions>>().Value;
             var endpoint = GetEndpoint(options, endpointName);
             var manager = provider.GetRequiredService<CredentialManager>();
             var result = await manager.LoginAsync(endpointName, endpoint, CancellationToken.None);
@@ -1095,7 +1095,7 @@ public static class Program
             bool verboseSettings = parseResult.GetValue(verboseOption);
 
             using var provider = BuildServiceProvider(settingsFiles, noDefaultSettings, verboseSettings);
-            var options = provider.GetRequiredService<KagamiOptions>();
+            var options = provider.GetRequiredService<IOptions<EndpointCommandOptions>>().Value;
             var endpoint = GetEndpoint(options, endpointName);
             var manager = provider.GetRequiredService<CredentialManager>();
             Console.WriteLine(manager.Logout(endpointName, endpoint).Message);
@@ -1109,7 +1109,7 @@ public static class Program
         };
     }
 
-    private static EndpointOptions GetEndpoint(KagamiOptions options, string endpointName) =>
+    private static EndpointDefinition GetEndpoint(EndpointCommandOptions options, string endpointName) =>
         options.Endpoints.TryGetValue(endpointName, out var endpoint)
             ? endpoint
             : throw new InvalidOperationException($"Endpoint '{endpointName}' is not configured.");

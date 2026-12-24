@@ -1,4 +1,3 @@
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
@@ -81,7 +80,7 @@ public sealed class CommandHandler<TItem>(
 
         string jobKey = Job<TItem>.CreateOperationKey("export", endpointName, outputDirectory);
 
-        var jobOptions = new JobOptions
+        var jobDefinition = new JobDefinition
         {
             SourceEndpointName = endpointName,
             DestinationEndpointName = outputDirectory,
@@ -93,7 +92,7 @@ public sealed class CommandHandler<TItem>(
         };
 
         return await jobExecutor.ExecuteJobAsync(
-            new Job<TItem>(jobKey, jobOptions, sourceConnector, destinationConnector),
+            new Job<TItem>(jobKey, jobDefinition, sourceConnector, destinationConnector),
             whatIf: false,
             cancellationToken);
     }
@@ -123,7 +122,7 @@ public sealed class CommandHandler<TItem>(
         // is persisted consistently across invocations.
         string jobKey = Job<TItem>.CreateJobKey(fromEndpoint, toEndpoint);
 
-        var jobOptions = new JobOptions
+        var jobDefinition = new JobDefinition
         {
             SourceEndpointName = fromEndpoint,
             DestinationEndpointName = toEndpoint,
@@ -141,7 +140,7 @@ public sealed class CommandHandler<TItem>(
             executionFlags |= JobExecutionFlags.Confirm;
         }
 
-        return await jobExecutor.ExecuteJobAsync(new Job<TItem>(jobKey, jobOptions, sourceConnector, destinationConnector),
+        return await jobExecutor.ExecuteJobAsync(new Job<TItem>(jobKey, jobDefinition, sourceConnector, destinationConnector),
             executionFlags,
             cancellationToken);
     }
@@ -178,7 +177,7 @@ public sealed class CommandHandler<TItem>(
 
         string jobKey = Job<TItem>.CreateOperationKey("import", sourceDirectory, toEndpoint);
 
-        var jobOptions = new JobOptions
+        var jobDefinition = new JobDefinition
         {
             SourceEndpointName = sourceDirectory,
             DestinationEndpointName = toEndpoint,
@@ -199,7 +198,7 @@ public sealed class CommandHandler<TItem>(
         }
 
         return await jobExecutor.ExecuteJobAsync(
-            new Job<TItem>(jobKey, jobOptions, sourceConnector, destinationConnector),
+            new Job<TItem>(jobKey, jobDefinition, sourceConnector, destinationConnector),
             executionFlags,
             cancellationToken);
     }

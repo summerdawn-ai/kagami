@@ -1,4 +1,4 @@
-namespace Summerdawn.Kagami.Configuration;
+namespace Summerdawn.Kagami.Engine;
 
 /// <summary>
 /// Specifies how conflicts between source and destination are resolved.

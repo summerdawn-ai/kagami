@@ -9,7 +9,6 @@ using System.Text.Json.Nodes;
 using Azure.Core;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Models;
 
 namespace Summerdawn.Kagami.Connectors;
@@ -17,7 +16,7 @@ namespace Summerdawn.Kagami.Connectors;
 /// <summary>
 /// Synchronizes Microsoft Graph events with silent write operations.
 /// </summary>
-public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName, EndpointOptions endpoint, MicrosoftClientCredential credential, ILogger<MicrosoftEventsConnector> logger) : IConnector<CanonicalEvent>
+public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName, EndpointDefinition endpoint, MicrosoftClientCredential credential, ILogger<MicrosoftEventsConnector> logger) : IConnector<CanonicalEvent>
 {
     private const string MicrosoftScope = "https://graph.microsoft.com/.default";
     private const string GraphBaseUri = "https://graph.microsoft.com/v1.0";
@@ -34,7 +33,7 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
     /// <inheritdoc/>
     public ConnectorCapabilities Capabilities { get; } = new()
     {
-        ConnectorType = EndpointOptions.MicrosoftEvents,
+        ConnectorType = EndpointDefinition.MicrosoftEvents,
         SupportsIncrementalSync = true,
         SupportsDeletes = true,
         SupportsAttendees = true,
@@ -872,7 +871,7 @@ public class MicrosoftEventsConnector(HttpClient httpClient, string endpointName
 
     private sealed record CursorItemsPage(IReadOnlyList<CanonicalEvent> Items, string? Cursor, bool HasMore);
 
-    private static string GetCollectionPath(string endpointName, EndpointOptions endpoint)
+    private static string GetCollectionPath(string endpointName, EndpointDefinition endpoint)
     {
         string userId = endpoint.Properties.GetRequiredValue("userId", $"endpoint '{endpointName}'");
         string? calendarId = endpoint.Properties.GetOptionalValue("calendarId");

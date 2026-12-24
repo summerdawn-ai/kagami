@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Models;
 
@@ -343,9 +342,9 @@ public sealed class GoogleContactsConnectorTests
             new HttpClient(new SequenceHttpHandler()),
             tokenCache);
 
-        var endpoint = new EndpointOptions
+        var endpoint = new EndpointDefinition
         {
-            Type = EndpointOptions.GoogleContacts,
+            Type = EndpointDefinition.GoogleContacts,
             Properties = [],
         };
 

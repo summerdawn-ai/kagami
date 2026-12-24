@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
 using Summerdawn.Kagami.Persistence;
@@ -38,7 +37,7 @@ public sealed class LinkExaminerTests
             },
         };
 
-        var result = LinkExaminer.Examine(link, DeltaJobOptions);
+        var result = LinkExaminer.Examine(link, DeltaJobDefinition);
 
         Assert.Equal(expected, result.SourceActivity);
         Assert.Equal(expected, result.DestinationActivity);
@@ -53,7 +52,7 @@ public sealed class LinkExaminerTests
         link.PersistedState!.SourceHash = "saved";
         link.PersistedState.DestinationHash = "saved";
 
-        var result = LinkExaminer.Examine(link, DeltaJobOptions);
+        var result = LinkExaminer.Examine(link, DeltaJobDefinition);
 
         Assert.Equal(SideActivity.Modified, result.SourceActivity);
         Assert.Equal(SideActivity.Modified, result.DestinationActivity);
@@ -77,16 +76,16 @@ public sealed class LinkExaminerTests
             SourceHash = source.Provenance.ContentHash,
             DestinationHash = destination.Provenance.ContentHash,
         };
-        var options = new JobOptions { SyncMode = SyncMode.Bidirectional };
+        var definition = new JobDefinition { SyncMode = SyncMode.Bidirectional };
         var planner = new SyncActionPlanner(new LinkCreator(NullLogger<LinkCreator>.Instance));
 
-        var unchangedAction = Assert.Single(planner.PlanActions(options, [source], [destination], [baseline]));
+        var unchangedAction = Assert.Single(planner.PlanActions(definition, [source], [destination], [baseline]));
         Assert.Equal(SyncActionKind.Record, unchangedAction.Kind);
 
         var edited = sourceChanged ? source : destination;
         edited.Description = "Edited";
         edited.Provenance.ContentHash = ContentHashHelper.ComputeContentHash(edited);
-        var action = Assert.Single(planner.PlanActions(options, [source], [destination], [baseline]));
+        var action = Assert.Single(planner.PlanActions(definition, [source], [destination], [baseline]));
         Assert.Equal(SyncActionKind.Update, action.Kind);
         Assert.Equal(sourceChanged ? SyncDirection.SourceToDestination : SyncDirection.DestinationToSource, action.Direction);
     }
@@ -351,7 +350,7 @@ public sealed class LinkExaminerTests
             destinationItem: Item("b1", version: "v1"),
             sourceVersion: "v1", destinationVersion: "v1");
 
-        var result = LinkExaminer.Examine(link, DeltaJobOptions);
+        var result = LinkExaminer.Examine(link, DeltaJobDefinition);
 
         Assert.Equal(SideActivity.Unchanged, result.SourceActivity);
     }
@@ -365,7 +364,7 @@ public sealed class LinkExaminerTests
             destinationItem: Item("b1", version: "v1"),
             sourceVersion: "v1", destinationVersion: "v1");
 
-        var result = LinkExaminer.Examine(link, FullJobOptions);
+        var result = LinkExaminer.Examine(link, FullJobDefinition);
 
         Assert.Equal(SideActivity.Deleted, result.SourceActivity);
     }
@@ -379,7 +378,7 @@ public sealed class LinkExaminerTests
             destinationItem: Item("b1", version: "v1"),
             sourceVersion: "v1", destinationVersion: "v1");
 
-        var result = LinkExaminer.Examine(link, DeltaJobOptions);
+        var result = LinkExaminer.Examine(link, DeltaJobDefinition);
 
         Assert.Equal(SideActivity.Deleted, result.SourceActivity);
     }
@@ -399,7 +398,7 @@ public sealed class LinkExaminerTests
             sourceVersion: "v1", destinationVersion: "v1");
 
         var filter = ContactFilter.Parse("startswith(name,'Alice')")!;
-        var result = LinkExaminer.Examine(link, FullJobOptions, filter);
+        var result = LinkExaminer.Examine(link, FullJobDefinition, filter);
 
         Assert.Equal(SideActivity.MovedOutOfScope, result.SourceActivity);
         Assert.True(result.IsRelevantToCurrentScope);
@@ -419,7 +418,7 @@ public sealed class LinkExaminerTests
         };
 
         var filter = ContactFilter.Parse("startswith(name,'Alice')")!;
-        var result = LinkExaminer.Examine(link, FullJobOptions, filter);
+        var result = LinkExaminer.Examine(link, FullJobDefinition, filter);
 
         Assert.False(result.IsRelevantToCurrentScope);
     }
@@ -436,7 +435,7 @@ public sealed class LinkExaminerTests
         };
 
         var filter = ContactFilter.Parse("startswith(name,'Alice')")!;
-        var result = LinkExaminer.Examine(link, FullJobOptions, filter);
+        var result = LinkExaminer.Examine(link, FullJobDefinition, filter);
 
         Assert.True(result.IsRelevantToCurrentScope);
         Assert.Equal(SideActivity.Created, result.SourceActivity);
@@ -452,7 +451,7 @@ public sealed class LinkExaminerTests
             sourceVersion: "v1", destinationVersion: "v1");
 
         var filter = ContactFilter.Parse("startswith(name,'Alice')")!;
-        var result = LinkExaminer.Examine(link, FullJobOptions, filter);
+        var result = LinkExaminer.Examine(link, FullJobDefinition, filter);
 
         Assert.True(result.IsRelevantToCurrentScope);
     }
@@ -468,7 +467,7 @@ public sealed class LinkExaminerTests
             sourceVersion: "v1", destinationVersion: "v1");
         var filter = ContactFilter.Parse("startswith(name,'Alice')")!;
 
-        var result = LinkExaminer.Examine(link, full ? FullJobOptions : DeltaJobOptions, filter);
+        var result = LinkExaminer.Examine(link, full ? FullJobDefinition : DeltaJobDefinition, filter);
 
         Assert.Equal(SideActivity.MovedOutOfScope, result.SourceActivity);
         Assert.Equal(SideActivity.MovedOutOfScope, result.DestinationActivity);
@@ -479,14 +478,14 @@ public sealed class LinkExaminerTests
     // Helpers
     // -------------------------------------------------------------------------
 
-    private static readonly JobOptions FullJobOptions = new()
+    private static readonly JobDefinition FullJobDefinition = new()
     {
         SourceEndpointName = "endpointA",
         DestinationEndpointName = "endpointB",
         Full = true,
     };
 
-    private static readonly JobOptions DeltaJobOptions = new()
+    private static readonly JobDefinition DeltaJobDefinition = new()
     {
         SourceEndpointName = "endpointA",
         DestinationEndpointName = "endpointB",
