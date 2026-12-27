@@ -271,7 +271,11 @@ The first Google command opens a browser and uses the loopback callback `http://
 
 ## Configuration
 
-Kagami binds the `Kagami` section to `KagamiOptions`:
+At startup, Kagami binds the `Kagami` section to `KagamiSection` in `Configuration`.
+Runtime definitions live with their features, including `EndpointDefinition` in `Connectors`,
+`CredentialDefinition` in `Authentication`, and `JobDefinition` in `Engine`.
+The `Options` suffix is reserved for settings supplied through `IOptions<T>`.
+Endpoint commands receive only the endpoint map through `IOptions<EndpointCommandOptions>`.
 
 ```jsonc
 {

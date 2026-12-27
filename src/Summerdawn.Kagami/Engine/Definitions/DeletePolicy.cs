@@ -1,4 +1,4 @@
-namespace Summerdawn.Kagami.Configuration;
+namespace Summerdawn.Kagami.Engine;
 
 /// <summary>
 /// Specifies how deletes are propagated during a sync job.

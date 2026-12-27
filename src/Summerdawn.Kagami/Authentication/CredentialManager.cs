@@ -2,7 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 
 using Azure.Identity;
 
-using Summerdawn.Kagami.Configuration;
+using Summerdawn.Kagami.Connectors;
 
 namespace Summerdawn.Kagami.Authentication;
 
@@ -16,12 +16,12 @@ internal sealed class CredentialManager(GoogleTokenCache tokenCache, HttpClient 
     /// <summary>
     /// Creates and retains the credential for an endpoint.
     /// </summary>
-    public IConnectorCredential Create(string endpointName, EndpointOptions endpoint)
+    public IConnectorCredential Create(string endpointName, EndpointDefinition endpoint)
     {
         IConnectorCredential credential = endpoint.Credential.Type switch
         {
-            CredentialOptions.GoogleOAuthCredential => CreateGoogleOAuth(endpointName, endpoint),
-            CredentialOptions.MicrosoftClientCredential => CreateMicrosoftClientCredential(endpoint.Credential),
+            CredentialDefinition.GoogleOAuthCredential => CreateGoogleOAuth(endpointName, endpoint),
+            CredentialDefinition.MicrosoftClientCredential => CreateMicrosoftClientCredential(endpoint.Credential),
             _ => throw new InvalidOperationException($"Unknown credential type '{endpoint.Credential.Type}'.")
         };
 
@@ -39,14 +39,14 @@ internal sealed class CredentialManager(GoogleTokenCache tokenCache, HttpClient 
     /// <summary>
     /// Reports the configured credential and cached-token status for each endpoint.
     /// </summary>
-    public IReadOnlyList<EndpointCredentialStatus> List(IReadOnlyDictionary<string, EndpointOptions> endpoints) =>
+    public IReadOnlyList<EndpointCredentialStatus> List(IReadOnlyDictionary<string, EndpointDefinition> endpoints) =>
         endpoints
             .Select(pair =>
             {
                 string? status = pair.Value.Credential.Type switch
                 {
-                    CredentialOptions.GoogleOAuthCredential => tokenCache.Load(pair.Key) is { AccessToken: not null } ? "Token cached" : "No token cached",
-                    CredentialOptions.MicrosoftClientCredential => "Not applicable",
+                    CredentialDefinition.GoogleOAuthCredential => tokenCache.Load(pair.Key) is { AccessToken: not null } ? "Token cached" : "No token cached",
+                    CredentialDefinition.MicrosoftClientCredential => "Not applicable",
                     _ => "Unknown",
                 };
 
@@ -58,9 +58,9 @@ internal sealed class CredentialManager(GoogleTokenCache tokenCache, HttpClient 
     /// <summary>
     /// Gets a Google access token, using the cache or interactive authorization as required.
     /// </summary>
-    public async Task<CredentialOperationResult> LoginAsync(string endpointName, EndpointOptions endpoint, CancellationToken cancellationToken = default)
+    public async Task<CredentialOperationResult> LoginAsync(string endpointName, EndpointDefinition endpoint, CancellationToken cancellationToken = default)
     {
-        if (endpoint.Credential.Type == CredentialOptions.MicrosoftClientCredential)
+        if (endpoint.Credential.Type == CredentialDefinition.MicrosoftClientCredential)
         {
             return new CredentialOperationResult("This credential does not require login.");
         }
@@ -77,9 +77,9 @@ internal sealed class CredentialManager(GoogleTokenCache tokenCache, HttpClient 
     /// <summary>
     /// Removes the cached Google token for an endpoint.
     /// </summary>
-    public CredentialOperationResult Logout(string endpointName, EndpointOptions endpoint)
+    public CredentialOperationResult Logout(string endpointName, EndpointDefinition endpoint)
     {
-        if (endpoint.Credential.Type == CredentialOptions.MicrosoftClientCredential)
+        if (endpoint.Credential.Type == CredentialDefinition.MicrosoftClientCredential)
         {
             return new CredentialOperationResult("The credential type for this endpoint does not support logout.");
         }
@@ -94,40 +94,40 @@ internal sealed class CredentialManager(GoogleTokenCache tokenCache, HttpClient 
         throw new InvalidOperationException($"Endpoint '{endpointName}' does not support logout.");
     }
 
-    private GoogleOAuthCredential CreateGoogleOAuth(string endpointName, EndpointOptions endpoint)
+    private GoogleOAuthCredential CreateGoogleOAuth(string endpointName, EndpointDefinition endpoint)
     {
-        string clientId = RequireField(endpoint.Credential.ClientId, "ClientId", CredentialOptions.GoogleOAuthCredential);
-        string clientSecret = RequireField(endpoint.Credential.ClientSecret, "ClientSecret", CredentialOptions.GoogleOAuthCredential);
-        string expectedUserId = RequireField(endpoint.Properties.GetOptionalValue("userId"), "userId", CredentialOptions.GoogleOAuthCredential);
+        string clientId = RequireField(endpoint.Credential.ClientId, "ClientId", CredentialDefinition.GoogleOAuthCredential);
+        string clientSecret = RequireField(endpoint.Credential.ClientSecret, "ClientSecret", CredentialDefinition.GoogleOAuthCredential);
+        string expectedUserId = RequireField(endpoint.Properties.GetOptionalValue("userId"), "userId", CredentialDefinition.GoogleOAuthCredential);
         return new GoogleOAuthCredential(clientId, clientSecret, endpointName, expectedUserId, ScopesFor(endpoint.Type), httpClient, tokenCache);
     }
 
-    private static MicrosoftClientCredential CreateMicrosoftClientCredential(CredentialOptions options)
+    private static MicrosoftClientCredential CreateMicrosoftClientCredential(CredentialDefinition definition)
     {
-        string tenantId = RequireField(options.TenantId, "TenantId", CredentialOptions.MicrosoftClientCredential);
-        string clientId = RequireField(options.ClientId, "ClientId", CredentialOptions.MicrosoftClientCredential);
+        string tenantId = RequireField(definition.TenantId, "TenantId", CredentialDefinition.MicrosoftClientCredential);
+        string clientId = RequireField(definition.ClientId, "ClientId", CredentialDefinition.MicrosoftClientCredential);
 
-        if (!string.IsNullOrWhiteSpace(options.ClientSecret))
+        if (!string.IsNullOrWhiteSpace(definition.ClientSecret))
         {
-            return new MicrosoftClientCredential(new ClientSecretCredential(tenantId, clientId, options.ClientSecret));
+            return new MicrosoftClientCredential(new ClientSecretCredential(tenantId, clientId, definition.ClientSecret));
         }
 
-        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
+        if (!string.IsNullOrWhiteSpace(definition.CertificatePath))
         {
-            var cert = string.IsNullOrWhiteSpace(options.CertificatePassword)
-                ? X509CertificateLoader.LoadPkcs12FromFile(options.CertificatePath, null)
-                : X509CertificateLoader.LoadPkcs12FromFile(options.CertificatePath, options.CertificatePassword);
+            var cert = string.IsNullOrWhiteSpace(definition.CertificatePassword)
+                ? X509CertificateLoader.LoadPkcs12FromFile(definition.CertificatePath, null)
+                : X509CertificateLoader.LoadPkcs12FromFile(definition.CertificatePath, definition.CertificatePassword);
             return new MicrosoftClientCredential(new ClientCertificateCredential(tenantId, clientId, cert));
         }
 
-        throw new InvalidOperationException($"{CredentialOptions.MicrosoftClientCredential} requires either 'ClientSecret' or 'CertificatePath'.");
+        throw new InvalidOperationException($"{CredentialDefinition.MicrosoftClientCredential} requires either 'ClientSecret' or 'CertificatePath'.");
     }
 
     private static IReadOnlyList<string> ScopesFor(string endpointType) => endpointType switch
     {
-        EndpointOptions.Google => ["https://www.googleapis.com/auth/contacts", "https://www.googleapis.com/auth/calendar", "openid", "email"],
-        EndpointOptions.GoogleContacts => ["https://www.googleapis.com/auth/contacts", "openid", "email"],
-        EndpointOptions.GoogleEvents => ["https://www.googleapis.com/auth/calendar", "openid", "email"],
+        EndpointDefinition.Google => ["https://www.googleapis.com/auth/contacts", "https://www.googleapis.com/auth/calendar", "openid", "email"],
+        EndpointDefinition.GoogleContacts => ["https://www.googleapis.com/auth/contacts", "openid", "email"],
+        EndpointDefinition.GoogleEvents => ["https://www.googleapis.com/auth/calendar", "openid", "email"],
         _ => [],
     };
 

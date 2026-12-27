@@ -1,9 +1,9 @@
-namespace Summerdawn.Kagami.Configuration;
+namespace Summerdawn.Kagami.Authentication;
 
 /// <summary>
 /// Represents inline credential configuration for an endpoint.
 /// </summary>
-public sealed class CredentialOptions
+public sealed class CredentialDefinition
 {
     /// <summary>
     /// The credential type identifier for Google OAuth 2.0.

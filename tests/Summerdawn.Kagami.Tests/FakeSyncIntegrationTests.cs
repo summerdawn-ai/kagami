@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
 using Summerdawn.Kagami.Persistence;
@@ -173,12 +172,12 @@ public sealed class FakeSyncIntegrationTests : IDisposable
     }
 
     private Job<CanonicalContact> CreateJob(string jobKey, SyncMode mode = SyncMode.Bidirectional) =>
-        new(jobKey, CreateJobOptions(mode), sourceConnector, destinationConnector);
+        new(jobKey, CreateJobDefinition(mode), sourceConnector, destinationConnector);
 
     private Job<CanonicalEvent> CreateEventJob(string jobKey, SyncMode mode = SyncMode.Bidirectional) =>
-        new(jobKey, CreateJobOptions(mode), sourceEventConnector, destinationEventConnector);
+        new(jobKey, CreateJobDefinition(mode), sourceEventConnector, destinationEventConnector);
 
-    private static JobOptions CreateJobOptions(SyncMode mode = SyncMode.Bidirectional) => new()
+    private static JobDefinition CreateJobDefinition(SyncMode mode = SyncMode.Bidirectional) => new()
     {
         SourceEndpointName = "endpointA",
         DestinationEndpointName = "endpointB",

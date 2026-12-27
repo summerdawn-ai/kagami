@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Models;
 
 namespace Summerdawn.Kagami.Connectors;
@@ -22,7 +21,7 @@ namespace Summerdawn.Kagami.Connectors;
 /// creation, patch, and delete operations without sending attendee notifications. Regular
 /// creation avoids Google's import operation, which treats iCalendar UIDs as upsert keys.
 /// </remarks>
-public class GoogleEventsConnector(HttpClient httpClient, string endpointName, EndpointOptions endpoint, GoogleOAuthCredential credential, ILogger<GoogleEventsConnector> logger) : IConnector<CanonicalEvent>
+public class GoogleEventsConnector(HttpClient httpClient, string endpointName, EndpointDefinition endpoint, GoogleOAuthCredential credential, ILogger<GoogleEventsConnector> logger) : IConnector<CanonicalEvent>
 {
     private const string GraphBaseUri = "https://www.googleapis.com/calendar/v3";
     private const int PageSize = 250;
@@ -31,7 +30,7 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
     /// <inheritdoc/>
     public ConnectorCapabilities Capabilities { get; } = new()
     {
-        ConnectorType = EndpointOptions.GoogleEvents,
+        ConnectorType = EndpointDefinition.GoogleEvents,
         SupportsIncrementalSync = true,
         SupportsDeletes = true,
         SupportsAttendees = true,
@@ -690,7 +689,7 @@ public class GoogleEventsConnector(HttpClient httpClient, string endpointName, E
     /// <summary>
     /// Resolves the configured Google Calendar resource path.
     /// </summary>
-    private static string GetCollectionPath(string endpointName, EndpointOptions endpoint)
+    private static string GetCollectionPath(string endpointName, EndpointDefinition endpoint)
     {
         string calendarId = endpoint.Properties.GetOptionalValue("calendarId") ?? "primary";
         return $"{GraphBaseUri}/calendars/{Uri.EscapeDataString(calendarId)}/events";

@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Models;
 
 namespace Summerdawn.Kagami.Connectors;
@@ -14,7 +13,7 @@ namespace Summerdawn.Kagami.Connectors;
 /// Synchronizes Google People contacts by combining connection-list enumeration with person hydration.
 /// </summary>
 #pragma warning disable CS9113 // Parameter is unread.
-public sealed class GoogleContactsConnector(HttpClient httpClient, string endpointName, EndpointOptions endpoint, GoogleOAuthCredential credential, ILogger<GoogleContactsConnector> logger) : IConnector<CanonicalContact>
+public sealed class GoogleContactsConnector(HttpClient httpClient, string endpointName, EndpointDefinition endpoint, GoogleOAuthCredential credential, ILogger<GoogleContactsConnector> logger) : IConnector<CanonicalContact>
 #pragma warning restore CS9113 // Parameter is unread.
 {
     private const string PersonFields = "metadata,names,emailAddresses,phoneNumbers,addresses,organizations,biographies,birthdays,memberships,photos";
@@ -38,7 +37,7 @@ public sealed class GoogleContactsConnector(HttpClient httpClient, string endpoi
     /// <inheritdoc/>
     public ConnectorCapabilities Capabilities { get; } = new()
     {
-        ConnectorType = EndpointOptions.GoogleContacts,
+        ConnectorType = EndpointDefinition.GoogleContacts,
         SupportsIncrementalSync = true,
         SupportsDeletes = true,
         SupportsAttendees = false,

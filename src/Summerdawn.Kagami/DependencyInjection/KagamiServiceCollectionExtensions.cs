@@ -19,18 +19,18 @@ public static class KagamiServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddKagami(this IServiceCollection services, IConfiguration configuration)
     {
-        var options = new KagamiOptions();
-        configuration.Bind(options);
-        services.AddSingleton(options);
+        var section = new KagamiSection();
+        configuration.Bind(section);
+        services.AddSingleton(Options.Create(new EndpointCommandOptions(section.Endpoints)));
 
         // Build a shared HttpClient for credential/token operations (not API calls).
         HttpClient authHttpClient = new();
         authHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("kagami/0.1");
-        var tokenCache = new GoogleTokenCache(options.DataDirectory);
+        var tokenCache = new GoogleTokenCache(section.DataDirectory);
         var credentialManager = new CredentialManager(tokenCache, authHttpClient);
 
         // Pre-build one credential per endpoint at startup
-        foreach (var (endpointName, endpoint) in options.Endpoints)
+        foreach (var (endpointName, endpoint) in section.Endpoints)
         {
             if (!string.IsNullOrWhiteSpace(endpoint.Credential.Type))
             {
@@ -42,7 +42,7 @@ public static class KagamiServiceCollectionExtensions
         // Register a named HttpClient and a keyed IConnector singleton per endpoint
         services.AddHttpClient();
         services.AddTransient<MicrosoftGraphBatchThrottleHandler>();
-        foreach (var (endpointName, endpoint) in options.Endpoints)
+        foreach (var (endpointName, endpoint) in section.Endpoints)
         {
             RegisterEndpointHttpClient(services, endpointName);
 
@@ -55,14 +55,14 @@ public static class KagamiServiceCollectionExtensions
                 var credential = credentialManager.Get(capturedEndpointName);
                 return capturedEndpoint.Type switch
                 {
-                    EndpointOptions.Google or EndpointOptions.GoogleContacts => new GoogleContactsConnector(
+                    EndpointDefinition.Google or EndpointDefinition.GoogleContacts => new GoogleContactsConnector(
                         httpClient,
                         capturedEndpointName,
                         capturedEndpoint,
                         credential as GoogleOAuthCredential
                             ?? throw new InvalidOperationException($"Endpoint '{capturedEndpointName}' requires a GoogleOAuthCredential."),
                         sp.GetRequiredService<ILoggerFactory>().CreateLogger<GoogleContactsConnector>()),
-                    EndpointOptions.Microsoft or EndpointOptions.MicrosoftContacts => new MicrosoftContactsConnector(
+                    EndpointDefinition.Microsoft or EndpointDefinition.MicrosoftContacts => new MicrosoftContactsConnector(
                         httpClient,
                         capturedEndpointName,
                         capturedEndpoint,
@@ -81,14 +81,14 @@ public static class KagamiServiceCollectionExtensions
                 var credential = credentialManager.Get(capturedEndpointName);
                 return capturedEndpoint.Type switch
                 {
-                    EndpointOptions.Google or EndpointOptions.GoogleEvents => new GoogleEventsConnector(
+                    EndpointDefinition.Google or EndpointDefinition.GoogleEvents => new GoogleEventsConnector(
                         httpClient,
                         capturedEndpointName,
                         capturedEndpoint,
                         credential as GoogleOAuthCredential
                             ?? throw new InvalidOperationException($"Endpoint '{capturedEndpointName}' requires a GoogleOAuthCredential."),
                         sp.GetRequiredService<ILoggerFactory>().CreateLogger<GoogleEventsConnector>()),
-                    EndpointOptions.Microsoft or EndpointOptions.MicrosoftEvents => new MicrosoftEventsConnector(
+                    EndpointDefinition.Microsoft or EndpointDefinition.MicrosoftEvents => new MicrosoftEventsConnector(
                         httpClient,
                         capturedEndpointName,
                         capturedEndpoint,
@@ -107,8 +107,8 @@ public static class KagamiServiceCollectionExtensions
 
         services.AddSingleton(sp =>
         {
-            Directory.CreateDirectory(options.DataDirectory);
-            string databasePath = Path.Combine(options.DataDirectory, "sync.db");
+            Directory.CreateDirectory(section.DataDirectory);
+            string databasePath = Path.Combine(section.DataDirectory, "sync.db");
             return new StateDatabase(databasePath, sp.GetRequiredService<ILogger<StateDatabase>>());
         });
         services.AddSingleton<EndpointCursorRepository>();

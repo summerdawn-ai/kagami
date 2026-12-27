@@ -1,9 +1,9 @@
-namespace Summerdawn.Kagami.Configuration;
+namespace Summerdawn.Kagami.Engine;
 
 /// <summary>
 /// Represents a synchronization job definition between exactly two endpoints.
 /// </summary>
-public sealed class JobOptions
+public sealed class JobDefinition
 {
     /// <summary>
     /// Gets or sets the name of the source endpoint.

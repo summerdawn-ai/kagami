@@ -158,7 +158,7 @@ public sealed class SyncActionExecutor(
 
                         var createdItem = await targetConnector.CreateItemAsync(originItem, cancellationToken);
 
-                        if (!job.Options.NoPersistence)
+                        if (!job.Definition.NoPersistence)
                         {
                             await opLog.AppendAsync(job.Key, itemCategory, "create", createdItem.Provenance.ProviderId, direction.ToString(), "ok", cancellationToken: cancellationToken);
 
@@ -203,7 +203,7 @@ public sealed class SyncActionExecutor(
 
                         var updatedTargetItem = await targetConnector.UpdateItemAsync(targetItemToWrite, cancellationToken);
 
-                        if (!job.Options.NoPersistence)
+                        if (!job.Definition.NoPersistence)
                         {
                             await opLog.AppendAsync(job.Key, itemCategory, "update", updatedTargetItem.Provenance.ProviderId, direction.ToString(), "ok", cancellationToken: cancellationToken);
 
@@ -264,7 +264,7 @@ public sealed class SyncActionExecutor(
 
                         await targetConnector.DeleteItemAsync(deleteId, cancellationToken);
 
-                        if (!job.Options.NoPersistence)
+                        if (!job.Definition.NoPersistence)
                         {
                             await opLog.AppendAsync(job.Key, itemCategory, "delete", deleteId, direction.ToString(), "ok", cancellationToken: cancellationToken);
 
@@ -314,7 +314,7 @@ public sealed class SyncActionExecutor(
                 itemId,
                 direction,
                 targetConnector.EndpointName,
-                job.Options.NoPersistence,
+                job.Definition.NoPersistence,
                 cancellationToken);
         }
     }

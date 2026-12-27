@@ -24,7 +24,7 @@ namespace Summerdawn.Kagami.Connectors;
 /// <para>
 /// <see cref="DeleteItemAsync"/> always deletes the files when called.  The caller is
 /// responsible for controlling whether delete actions are generated (via
-/// <see cref="Configuration.DeletePolicy"/> on the job options).
+/// <see cref="Engine.DeletePolicy"/> on the job definition).
 /// </para>
 /// </remarks>
 public sealed class ImportExportContactsConnector(string directory) : IConnector<CanonicalContact>

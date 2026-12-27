@@ -1,4 +1,3 @@
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Models;
 using Summerdawn.Kagami.Persistence;
@@ -170,7 +169,7 @@ public sealed class JobExecutor(
     ///     <term>Full pass</term>
     ///     <description>Used on the first run (no cursor), when the filter scope changed, or when
     ///     <c>Full</c> or <c>Force</c> is set.  Fetches all current items; absence means the item
-    ///     is no longer present.  The effective <see cref="JobOptions.Full"/> flag is set to
+    ///     is no longer present.  The effective <see cref="JobDefinition.Full"/> flag is set to
     ///     <c>true</c> when this mode is used so the planner applies full-scan semantics.</description>
     ///   </item>
     /// </list>
@@ -194,16 +193,16 @@ public sealed class JobExecutor(
 
         await job.DestinationConnector.AuthenticateAsync(cancellationToken);
 
-        var filter = CreateFilter<TItem>(job.Options.Filter);
+        var filter = CreateFilter<TItem>(job.Definition.Filter);
 
         // When NoPersistence is set, skip all DB reads and treat everything as a full scan.
         IReadOnlyList<LinkStateRow> existingLinks;
         string? sourceCursor = null;
         string? destinationCursor = null;
 
-        string filterScope = job.Options.Filter ?? string.Empty;
+        string filterScope = job.Definition.Filter ?? string.Empty;
 
-        if (job.Options.NoPersistence)
+        if (job.Definition.NoPersistence)
         {
             existingLinks = [];
         }
@@ -212,11 +211,11 @@ public sealed class JobExecutor(
             existingLinks = await linkStateRepo.GetByPartitionAsync(job.JobKey, cancellationToken);
 
             // --- Determine cursors and effective run mode ---
-            var sourceCursorState = await cursorRepo.GetCursorAsync(job.Key, job.Options.SourceEndpointName, cancellationToken);
-            sourceCursor = GetApplicableCursor(job.Key, job.Options.SourceEndpointName, sourceCursorState, filterScope);
+            var sourceCursorState = await cursorRepo.GetCursorAsync(job.Key, job.Definition.SourceEndpointName, cancellationToken);
+            sourceCursor = GetApplicableCursor(job.Key, job.Definition.SourceEndpointName, sourceCursorState, filterScope);
 
-            var destinationCursorState = await cursorRepo.GetCursorAsync(job.Key, job.Options.DestinationEndpointName, cancellationToken);
-            destinationCursor = GetApplicableCursor(job.Key, job.Options.DestinationEndpointName, destinationCursorState, filterScope);
+            var destinationCursorState = await cursorRepo.GetCursorAsync(job.Key, job.Definition.DestinationEndpointName, cancellationToken);
+            destinationCursor = GetApplicableCursor(job.Key, job.Definition.DestinationEndpointName, destinationCursorState, filterScope);
         }
 
         JobExecutionResult result = new() { JobKey = job.Key };
@@ -225,12 +224,12 @@ public sealed class JobExecutor(
         (var sourceItemSet, var destinationItemSet, bool isDeltaRun) = await LoadItemSetsAsync(job, sourceCursor, destinationCursor, whatIf, cancellationToken);
 
         // When this is not a delta run (first sync, scope changed, explicit Full/Force, or an
-        // expired-cursor fallback), set Full=true on the job options so the examiner treats
+        // expired-cursor fallback), set Full=true on the job definition so the examiner treats
         // absent items as deleted/out-of-scope rather than implicitly unchanged.
-        bool shouldRestoreFullFlag = !job.Options.Full && !isDeltaRun;
+        bool shouldRestoreFullFlag = !job.Definition.Full && !isDeltaRun;
         if (shouldRestoreFullFlag)
         {
-            job.Options.Full = true;
+            job.Definition.Full = true;
         }
 
         // --- Plan actions using raw (unfiltered) items + filter ---
@@ -239,14 +238,14 @@ public sealed class JobExecutor(
         IReadOnlyList<SyncAction<TItem>> actions;
         try
         {
-            actions = planner.PlanActions(job.Options, sourceItemSet.Items, destinationItemSet.Items, existingLinks, filter);
-            StampActionEndpointNames(actions, job.Options);
+            actions = planner.PlanActions(job.Definition, sourceItemSet.Items, destinationItemSet.Items, existingLinks, filter);
+            StampActionEndpointNames(actions, job.Definition);
         }
         finally
         {
             if (shouldRestoreFullFlag)
             {
-                job.Options.Full = false;
+                job.Definition.Full = false;
             }
         }
 
@@ -274,7 +273,7 @@ public sealed class JobExecutor(
         {
             syncActionExecutor.LogPlannedActions(job.Key, orderedActions);
         }
-        else if (job.Options.NoPersistence)
+        else if (job.Definition.NoPersistence)
         {
             // --- Apply source→destination ---
             confirm = await syncActionExecutor.ApplyActionsAsync(actionsToDestination, direction: SourceToDestination, job, confirm, cancellationToken);
@@ -296,12 +295,12 @@ public sealed class JobExecutor(
             // --- Persist cursors ---
             if (sourceItemSet.Cursor is not null)
             {
-                await cursorRepo.SetCursorAsync(job.Key, job.Options.SourceEndpointName, filterScope, sourceItemSet.Cursor, cancellationToken);
+                await cursorRepo.SetCursorAsync(job.Key, job.Definition.SourceEndpointName, filterScope, sourceItemSet.Cursor, cancellationToken);
             }
 
             if (destinationItemSet.Cursor is not null)
             {
-                await cursorRepo.SetCursorAsync(job.Key, job.Options.DestinationEndpointName, filterScope, destinationItemSet.Cursor, cancellationToken);
+                await cursorRepo.SetCursorAsync(job.Key, job.Definition.DestinationEndpointName, filterScope, destinationItemSet.Cursor, cancellationToken);
             }
         }
 
@@ -314,17 +313,17 @@ public sealed class JobExecutor(
         return result;
     }
 
-    private static void StampActionEndpointNames<TItem>(IEnumerable<SyncAction<TItem>> actions, JobOptions options) where TItem : CanonicalItem
+    private static void StampActionEndpointNames<TItem>(IEnumerable<SyncAction<TItem>> actions, JobDefinition definition) where TItem : CanonicalItem
     {
         foreach (var action in actions)
         {
-            action.SourceEndpointName ??= options.SourceEndpointName;
-            action.DestinationEndpointName ??= options.DestinationEndpointName;
+            action.SourceEndpointName ??= definition.SourceEndpointName;
+            action.DestinationEndpointName ??= definition.DestinationEndpointName;
         }
     }
 
     /// <summary>
-    /// Reconstructs a typed filter from the scope string stored in <see cref="JobOptions.Filter"/>.
+    /// Reconstructs a typed filter from the scope string stored in <see cref="JobDefinition.Filter"/>.
     /// </summary>
     /// <remarks>
     /// Returns <c>null</c> when no filter scope is configured. Throws when a filter scope is
@@ -359,13 +358,13 @@ public sealed class JobExecutor(
     private async Task<ItemSet<TItem>> LoadItemsAsync<TItem>(Job<TItem> job, IConnector<TItem> connector, string? cursor, CancellationToken cancellationToken) where TItem : CanonicalItem
     {
         string itemCategory = job.GetItemCategory();
-        string filteringSuffix = string.IsNullOrWhiteSpace(job.Options.Filter)
+        string filteringSuffix = string.IsNullOrWhiteSpace(job.Definition.Filter)
             ? "."
             : " before client-side filtering.";
         logger.LogInformation("Reading {Category} items from {Endpoint}...", itemCategory, connector.EndpointName);
 
         // Use optimized endpoint if cursor not needed.
-        if (job.Options.NoPersistence)
+        if (job.Definition.NoPersistence)
         {
             logger.LogDebug("No persistence for {Endpoint}; performing full load without cursors.", connector.EndpointName);
             var items = await connector.GetAllItemsAsync(cancellationToken);
@@ -373,7 +372,7 @@ public sealed class JobExecutor(
             return new ItemSet<TItem>(items, null);
         }
 
-        if ((job.Options.Full || job.Options.Force) && cursor is not null)
+        if ((job.Definition.Full || job.Definition.Force) && cursor is not null)
         {
             logger.LogDebug("Full or force flag set for {Endpoint}; performing full load (ignoring cursor).", connector.EndpointName);
 
@@ -400,13 +399,13 @@ public sealed class JobExecutor(
         // A run is a delta run only when usable cursors are available for both sides and neither
         // Full nor Force is set.  Any other combination is treated as a full scan so the planner
         // can use authoritative absence semantics.
-        bool isDeltaRun = !job.Options.NoPersistence
-                          && !job.Options.Full
-                          && !job.Options.Force
+        bool isDeltaRun = !job.Definition.NoPersistence
+                          && !job.Definition.Full
+                          && !job.Definition.Force
                           && sourceCursor is not null
                           && destinationCursor is not null;
 
-        if (!isDeltaRun && !job.Options.NoPersistence && (sourceCursor is not null || destinationCursor is not null))
+        if (!isDeltaRun && !job.Definition.NoPersistence && (sourceCursor is not null || destinationCursor is not null))
         {
             logger.LogDebug(
                 "Job {JobKey} will ignore stored cursors and perform a full load on both endpoints because this run is not a delta run.",
@@ -431,8 +430,8 @@ public sealed class JobExecutor(
 
             if (!whatIf)
             {
-                await cursorRepo.DeleteCursorAsync(job.Key, job.Options.SourceEndpointName, cancellationToken);
-                await cursorRepo.DeleteCursorAsync(job.Key, job.Options.DestinationEndpointName, cancellationToken);
+                await cursorRepo.DeleteCursorAsync(job.Key, job.Definition.SourceEndpointName, cancellationToken);
+                await cursorRepo.DeleteCursorAsync(job.Key, job.Definition.DestinationEndpointName, cancellationToken);
             }
 
             var sourceItemSet = await LoadItemsAsync(job, job.SourceConnector, cursor: null, cancellationToken);

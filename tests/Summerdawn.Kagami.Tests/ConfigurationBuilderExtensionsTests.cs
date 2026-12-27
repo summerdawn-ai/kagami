@@ -103,7 +103,7 @@ public sealed class ConfigurationBuilderExtensionsTests
             string[] jsonPaths = GetJsonPaths(configurationBuilder);
 
             Assert.Contains(settingsFile, jsonPaths);
-            Assert.DoesNotContain(Path.Combine(KagamiOptions.DefaultDataDirectory, "appsettings.json"), jsonPaths);
+            Assert.DoesNotContain(Path.Combine(KagamiSection.DefaultDataDirectory, "appsettings.json"), jsonPaths);
         }
         finally
         {
@@ -119,7 +119,7 @@ public sealed class ConfigurationBuilderExtensionsTests
 
         string[] jsonPaths = GetJsonPaths(configurationBuilder);
 
-        Assert.Contains(Path.Combine(KagamiOptions.DefaultDataDirectory, "appsettings.json"), jsonPaths);
+        Assert.Contains(Path.Combine(KagamiSection.DefaultDataDirectory, "appsettings.json"), jsonPaths);
     }
 
     [Fact]

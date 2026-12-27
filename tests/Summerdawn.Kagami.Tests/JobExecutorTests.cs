@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
@@ -615,14 +614,14 @@ public sealed class JobExecutorTests : IDisposable
             });
         }
 
-        var options = CreateJobOptions(filter: $"title eq '{selectedTitle}'");
-        options.DeletePolicy = deletePolicy;
+        var definition = CreateJobDefinition(filter: $"title eq '{selectedTitle}'");
+        definition.DeletePolicy = deletePolicy;
         var jobLogger = new InMemoryLogger<JobExecutor>();
         var syncLogger = new InMemoryLogger<SyncActionExecutor>();
         var executor = CreateExecutor(logger: jobLogger, syncLogger: syncLogger);
 
         var result = await executor.ExecuteJobAsync(
-            new Job<CanonicalEvent>(partitionKey, options, sourceConnector, destinationConnector), whatIf);
+            new Job<CanonicalEvent>(partitionKey, definition, sourceConnector, destinationConnector), whatIf);
 
         Assert.True(result.Succeeded);
         Assert.Equal(1, result.ActionsPlanned);
@@ -839,7 +838,7 @@ public sealed class JobExecutorTests : IDisposable
 
         InMemoryLogger<SyncActionExecutor> syncLogger = new();
         var executor = CreateExecutor(syncLogger: syncLogger);
-        var result = await executor.ExecuteJobAsync(new Job<CanonicalEvent>(jobKey, CreateJobOptions(), source, destination), whatIf);
+        var result = await executor.ExecuteJobAsync(new Job<CanonicalEvent>(jobKey, CreateJobDefinition(), source, destination), whatIf);
 
         Assert.True(result.Succeeded);
         Assert.Equal(0, result.ActionsPlanned);
@@ -878,10 +877,10 @@ public sealed class JobExecutorTests : IDisposable
         bool full = false,
         bool force = false)
     {
-        return new Job<CanonicalContact>(jobKey, CreateJobOptions(conflictPolicy, filter, syncMode, noPersistence, full, force), sourceConnector, destinationConnector);
+        return new Job<CanonicalContact>(jobKey, CreateJobDefinition(conflictPolicy, filter, syncMode, noPersistence, full, force), sourceConnector, destinationConnector);
     }
 
-    private static JobOptions CreateJobOptions(
+    private static JobDefinition CreateJobDefinition(
         ConflictPolicy conflictPolicy = ConflictPolicy.LastWriteWins,
         string? filter = null,
         SyncMode syncMode = SyncMode.Bidirectional,

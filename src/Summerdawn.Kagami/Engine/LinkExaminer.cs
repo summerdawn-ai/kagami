@@ -1,4 +1,3 @@
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Models;
 
 using static Summerdawn.Kagami.Engine.SideActivity;
@@ -16,9 +15,9 @@ public static class LinkExaminer
     /// describes the observed activity on each side.
     /// </summary>
     /// <param name="link">The link to examine.</param>
-    /// <param name="jobOptions">
-    /// Options for the current run.  When supplied, <see cref="JobOptions.Full"/> and
-    /// <see cref="JobOptions.Force"/> are used to distinguish a full-scan run (absence means
+    /// <param name="jobDefinition">
+    /// Definition for the current run.  When supplied, <see cref="JobDefinition.Full"/> and
+    /// <see cref="JobDefinition.Force"/> are used to distinguish a full-scan run (absence means
     /// deleted/out-of-scope) from a delta run (absence means unchanged and still present).
     /// When <c>null</c>, full-scan semantics are assumed.
     /// </param>
@@ -35,11 +34,11 @@ public static class LinkExaminer
     /// </param>
     public static ExaminedLink<TItem> Examine<TItem>(
         Link<TItem> link,
-        JobOptions? jobOptions = null,
+        JobDefinition? jobDefinition = null,
         IFilter<TItem>? filter = null) where TItem : CanonicalItem
     {
         var persistedState = link.PersistedState;
-        bool isDeltaRun = jobOptions is not null && !jobOptions.Full && !jobOptions.Force;
+        bool isDeltaRun = jobDefinition is not null && !jobDefinition.Full && !jobDefinition.Force;
 
         bool sourcePassesFilter = filter is null || (link.SourceItem is not null && filter.Matches(link.SourceItem));
         bool destPassesFilter = filter is null || (link.DestinationItem is not null && filter.Matches(link.DestinationItem));

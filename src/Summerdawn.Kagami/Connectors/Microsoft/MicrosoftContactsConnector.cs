@@ -8,7 +8,6 @@ using System.Text.Json.Nodes;
 using Azure.Core;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Models;
 
 namespace Summerdawn.Kagami.Connectors;
@@ -16,7 +15,7 @@ namespace Summerdawn.Kagami.Connectors;
 /// <summary>
 /// Synchronizes Microsoft Graph contacts using delta queries for persisted syncs and direct full collection reads for explicit full loads.
 /// </summary>
-public sealed class MicrosoftContactsConnector(HttpClient httpClient, string endpointName, EndpointOptions endpoint, MicrosoftClientCredential credential, ILogger<MicrosoftContactsConnector> logger) : IConnector<CanonicalContact>
+public sealed class MicrosoftContactsConnector(HttpClient httpClient, string endpointName, EndpointDefinition endpoint, MicrosoftClientCredential credential, ILogger<MicrosoftContactsConnector> logger) : IConnector<CanonicalContact>
 {
     private const string MicrosoftScope = "https://graph.microsoft.com/.default";
     private const string GraphBaseUri = "https://graph.microsoft.com/v1.0";
@@ -53,7 +52,7 @@ public sealed class MicrosoftContactsConnector(HttpClient httpClient, string end
     /// <inheritdoc/>
     public ConnectorCapabilities Capabilities { get; } = new()
     {
-        ConnectorType = EndpointOptions.MicrosoftContacts,
+        ConnectorType = EndpointDefinition.MicrosoftContacts,
         SupportsIncrementalSync = true,
         SupportsDeletes = true,
         SupportsAttendees = false,
@@ -834,7 +833,7 @@ public sealed class MicrosoftContactsConnector(HttpClient httpClient, string end
 
         return null;
     }
-    private static string GetCollectionPath(string endpointName, EndpointOptions endpoint)
+    private static string GetCollectionPath(string endpointName, EndpointDefinition endpoint)
     {
         string userId = endpoint.Properties.GetRequiredValue("userId", $"endpoint '{endpointName}'");
         string? folderId = endpoint.Properties.GetOptionalValue("folderId");

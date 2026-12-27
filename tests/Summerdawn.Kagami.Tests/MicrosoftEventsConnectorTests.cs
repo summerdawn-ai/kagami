@@ -6,7 +6,6 @@ using Azure.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Summerdawn.Kagami.Authentication;
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Connectors;
 using Summerdawn.Kagami.Models;
 
@@ -498,9 +497,9 @@ public sealed class MicrosoftEventsConnectorTests
     {
         var httpClient = new HttpClient(handler);
         var credential = new MicrosoftClientCredential(new FakeTokenCredential());
-        var endpoint = new EndpointOptions
+        var endpoint = new EndpointDefinition
         {
-            Type = EndpointOptions.MicrosoftEvents,
+            Type = EndpointDefinition.MicrosoftEvents,
             Properties = new Dictionary<string, string>
             {
                 ["userId"] = "user@contoso.com",

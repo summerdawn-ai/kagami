@@ -1,11 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Summerdawn.Kagami.Configuration;
 using Summerdawn.Kagami.Engine;
 using Summerdawn.Kagami.Models;
 using Summerdawn.Kagami.Persistence;
 
-using static Summerdawn.Kagami.Configuration.DeletePolicy;
+using static Summerdawn.Kagami.Engine.DeletePolicy;
 using static Summerdawn.Kagami.Engine.SyncActionKind;
 using static Summerdawn.Kagami.Engine.SyncDirection;
 
@@ -838,7 +837,7 @@ public sealed class SyncActionPlannerTests
     // Helpers
     // -------------------------------------------------------------------------
 
-    private static JobOptions CreateJob(
+    private static JobDefinition CreateJob(
         SyncMode mode = SyncMode.Bidirectional,
         DeletePolicy deletePolicy = Mirror,
         ConflictPolicy conflictPolicy = ConflictPolicy.LastWriteWins,
