@@ -49,6 +49,9 @@ public sealed class ConfigurationBuilderExtensionsTests
                 """);
 
             var configurationBuilder = new ConfigurationBuilder();
+            configurationBuilder.AddEnvironmentVariables("DOTNET_");
+            configurationBuilder.AddInMemoryCollection(new Dictionary<string, string?> { ["Logging:LogLevel:Default"] = "Warning" });
+            configurationBuilder.AddEnvironmentVariables("KAGAMI_CONFIGURATION_TEST_");
             configurationBuilder.AddKagamiSettings(noDefaultSettings: false, noApplicationDataSettings: true, [settingsFile], verboseSettings: true);
             var configuration = configurationBuilder.Build();
 
